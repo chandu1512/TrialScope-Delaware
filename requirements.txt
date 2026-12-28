@@ -1,0 +1,8 @@
+# Lightweight Vercel Serverless Python Dependencies (~14 MB unzipped)
+# Uses SQLite FTS5 BM25 (stdlib) + synonym expansion + clinical metadata reranking.
+fastapi>=0.110.0
+pydantic>=2.6.0
+python-dotenv>=1.0.0
+python-multipart>=0.0.9
+httpx>=0.27.0
+groq>=0.11.0

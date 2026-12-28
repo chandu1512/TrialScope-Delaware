@@ -236,9 +236,9 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                 checks.append(CriterionCheck(criterion="Biomarkers", status="pass", detail="Open / non-biomarker-restricted screening"))
 
         # 7. Stage, ECOG & Exclusion Keyword Review
-        elig_text = r["eligibility_raw"] or ""
         inc_text = r["inclusion_text"] or ""
         exc_text = r["exclusion_text"] or ""
+        elig_text = r["eligibility_raw"] or f"{inc_text}\n\n{exc_text}".strip()
         if stage_token:
             stage_label = profile.stage if (profile.stage or "").lower().startswith("stage") else f"Stage {profile.stage}"
             st_num = re.search(r"(iv|iii|ii|i|[1-4])", stage_token)

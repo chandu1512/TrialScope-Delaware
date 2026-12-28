@@ -175,7 +175,7 @@ def get_trial_detail(nct_id: str, zip_code: Optional[str] = None) -> Optional[di
         "min_age": row["min_age_raw"],
         "max_age": row["max_age_raw"],
         "healthy_volunteers": bool(row["healthy_volunteers"]),
-        "eligibility_raw": row["eligibility_raw"],
+        "eligibility_raw": row["eligibility_raw"] or "\n\n".join(p for p in [row["inclusion_text"], row["exclusion_text"]] if p),
         "inclusion_text": row["inclusion_text"],
         "exclusion_text": row["exclusion_text"],
         "primary_outcomes": json.loads(row["primary_outcomes"] or "[]"),

@@ -22,10 +22,6 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-import numpy as np
-from scipy import sparse
-from sklearn.preprocessing import normalize
-
 from app.config import settings
 from app.models.schemas import SearchFilters
 from app.services.db import get_conn
@@ -191,8 +187,8 @@ class HybridRetriever:
     def __init__(self) -> None:
         self._loaded = False
         self._tfidf_matrix: Any = None
-        self._dense_matrix: Optional[np.ndarray] = None
-        self._rowids: Optional[np.ndarray] = None
+        self._dense_matrix: Any = None
+        self._rowids: Any = None
         self._rowid_to_pos: dict[int, int] = {}
         self._vectorizer: Any = None
         self._svd: Any = None
@@ -202,14 +198,21 @@ class HybridRetriever:
             return
         vdir = settings.VECTOR_INDEX_DIR
         if (vdir / "tfidf_matrix.npz").exists():
-            self._tfidf_matrix = sparse.load_npz(vdir / "tfidf_matrix.npz")
-            self._dense_matrix = np.load(vdir / "dense_embeddings.npy")
-            self._rowids = np.load(vdir / "chunk_rowids.npy")
-            self._rowid_to_pos = {int(rid): i for i, rid in enumerate(self._rowids)}
-            with open(vdir / "vectorizer.pkl", "rb") as f:
-                self._vectorizer = pickle.load(f)
-            with open(vdir / "svd.pkl", "rb") as f:
-                self._svd = pickle.load(f)
+            try:
+                import numpy as np
+                from scipy import sparse
+
+                self._tfidf_matrix = sparse.load_npz(vdir / "tfidf_matrix.npz")
+                self._dense_matrix = np.load(vdir / "dense_embeddings.npy")
+                self._rowids = np.load(vdir / "chunk_rowids.npy")
+                self._rowid_to_pos = {int(rid): i for i, rid in enumerate(self._rowids)}
+                with open(vdir / "vectorizer.pkl", "rb") as f:
+                    self._vectorizer = pickle.load(f)
+                with open(vdir / "svd.pkl", "rb") as f:
+                    self._svd = pickle.load(f)
+            except ImportError:
+                # Lightweight serverless runtime (e.g. Vercel): run FTS5 BM25 + synonym + metadata rerank
+                self._tfidf_matrix = None
         self._loaded = True
 
     def _allowed_rowids(
@@ -358,8 +361,11 @@ class HybridRetriever:
             except sqlite3.OperationalError:
                 pass
 
-        # 2. Sparse Bigram TF-IDF Cosine + 3. Dense LSA Cosine
+        # 2. Sparse Bigram TF-IDF Cosine + 3. Dense LSA Cosine (optional when ML deps installed)
         if self._tfidf_matrix is not None and self._vectorizer is not None and self._rowids is not None:
+            import numpy as np
+            from sklearn.preprocessing import normalize
+
             q_tfidf = self._vectorizer.transform([expanded_query]).astype(np.float32)
             tfidf_scores = (self._tfidf_matrix @ q_tfidf.T).toarray().ravel()
 

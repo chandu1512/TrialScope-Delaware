@@ -165,7 +165,11 @@ def run_benchmark() -> dict[str, Any]:
     summary = {
         "run_at": datetime.now(timezone.utc).isoformat(),
         "total_cases": n,
-        "engine": "Hybrid RRF (SQLite FTS5 BM25 + TF-IDF Bigram + LSA 128d + Metadata Rerank)",
+        "engine": (
+            "Hybrid RRF (SQLite FTS5 BM25 + TF-IDF Bigram + LSA 128d + Metadata Rerank)"
+            if retriever._tfidf_matrix is not None
+            else "SQLite FTS5 BM25 + Oncology Synonym Expansion + Clinical Metadata Rerank"
+        ),
         "metrics": {
             "recall_at_5": round(rec5_hits / n, 3),
             "recall_at_10": round(rec10_hits / n, 3),

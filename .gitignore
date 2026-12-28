@@ -25,9 +25,10 @@ backend/data/trialscope.db
 backend/data/trialscope.db-shm
 backend/data/trialscope.db-wal
 
-# Keep curated lightweight JSON datasets and evals
+# Keep curated lightweight JSON datasets, Vercel DB snapshot, and evals
 !backend/data/epidemiology/
 !backend/data/fda_openfda/
+!backend/data/vercel_db/
 !backend/evals/
 
 # Node
