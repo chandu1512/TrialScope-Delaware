@@ -1,201 +1,237 @@
-import { useState, useRef, useEffect } from 'react'
-import axios from 'axios'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  MessageSquareText,
+  Stethoscope,
+  BarChart3,
+  Cpu,
+  Bookmark,
+  X,
+  ExternalLink,
+  Trash2,
+} from 'lucide-react'
+import { api, statusMeta } from './api'
+import NavigatorTab from './components/NavigatorTab'
+import MatcherTab from './components/MatcherTab'
+import ExplorerTab from './components/ExplorerTab'
+import EvalsTab from './components/EvalsTab'
+import TrialDrawer from './components/TrialDrawer'
 
-const EXAMPLE_QUESTIONS = [
-  "What breast cancer trials are near Newark, Delaware?",
-  "What is triple negative breast cancer?",
-  "Are there immunotherapy trials for lung cancer in Delaware?",
-  "What are the cancer mortality rates in Delaware?",
-  "What clinical trials is Helen F. Graham Cancer Center running?",
+const TABS = [
+  { id: 'navigator', label: 'AI Navigator', icon: MessageSquareText },
+  { id: 'matcher', label: 'Trial Matcher', icon: Stethoscope },
+  { id: 'explorer', label: 'DE & FDA Explorer', icon: BarChart3 },
+  { id: 'evals', label: 'Architecture & Evals', icon: Cpu },
 ]
 
-function SourceBadge({ source }) {
-  const colors = {
-    trial: { bg: 'rgba(34,211,238,0.1)', border: 'rgba(34,211,238,0.3)', text: '#22d3ee' },
-    pubmed: { bg: 'rgba(167,139,250,0.1)', border: 'rgba(167,139,250,0.3)', text: '#a78bfa' },
-    fda: { bg: 'rgba(251,146,60,0.1)', border: 'rgba(251,146,60,0.3)', text: '#fb923c' },
-    other: { bg: 'rgba(148,163,184,0.1)', border: 'rgba(148,163,184,0.3)', text: '#94a3b8' },
-  }
-  const c = colors[source.type] || colors.other
-  const label = source.type === 'trial' ? `NCT: ${source.id}` : source.type === 'pubmed' ? `PubMed: ${source.id}` : source.type
-  
-  return (
-    <span style={{ background: c.bg, border: `1px solid ${c.border}`, color: c.text, padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", whiteSpace: 'nowrap' }}>
-      {label}
-    </span>
-  )
-}
-
-function Message({ msg, isLast }) {
-  if (msg.role === 'user') {
-    return (
-      <div className="flex justify-end mb-6 animate-fade-up">
-        <div style={{ background: 'var(--accent-dim)', borderRadius: '16px 16px 4px 16px', padding: '12px 18px', maxWidth: '75%', fontSize: '15px', lineHeight: '1.6' }}>
-          {msg.text}
-        </div>
-      </div>
-    )
-  }
-  
-  return (
-    <div className="mb-6 animate-fade-up">
-      <div className="flex items-start gap-3">
-        <div style={{ width: '32px', height: '32px', borderRadius: '10px', background: 'linear-gradient(135deg, var(--accent-dim), var(--accent))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', flexShrink: 0 }}>
-          TS
-        </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ background: 'var(--bg-card)', borderRadius: '4px 16px 16px 16px', padding: '16px 20px', border: '1px solid var(--border)', fontSize: '15px', lineHeight: '1.7', whiteSpace: 'pre-wrap' }}>
-            {msg.text}
-          </div>
-          {msg.sources && msg.sources.length > 0 && (
-            <div className="flex flex-wrap gap-2 mt-3 ml-1">
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginRight: '4px', lineHeight: '24px' }}>Sources:</span>
-              {msg.sources.map((s, i) => <SourceBadge key={i} source={s} />)}
-            </div>
-          )}
-          {msg.time && (
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px', marginLeft: '4px', fontFamily: "'JetBrains Mono', monospace" }}>
-              {msg.time}s
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function TypingIndicator() {
-  return (
-    <div className="flex items-start gap-3 mb-6 animate-fade-up">
-      <div style={{ width: '32px', height: '32px', borderRadius: '10px', background: 'linear-gradient(135deg, var(--accent-dim), var(--accent))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', flexShrink: 0 }}>
-        TS
-      </div>
-      <div style={{ background: 'var(--bg-card)', borderRadius: '4px 16px 16px 16px', padding: '16px 20px', border: '1px solid var(--border)', display: 'flex', gap: '6px', alignItems: 'center' }}>
-        <div className="typing-dot" style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent)' }}></div>
-        <div className="typing-dot" style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent)' }}></div>
-        <div className="typing-dot" style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent)' }}></div>
-        <span style={{ fontSize: '13px', color: 'var(--text-muted)', marginLeft: '8px' }}>Searching 12,761 documents...</span>
-      </div>
-    </div>
-  )
-}
-
 export default function App() {
-  const [messages, setMessages] = useState([])
-  const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const messagesEndRef = useRef(null)
-  const inputRef = useRef(null)
+  const [activeTab, setActiveTab] = useState('navigator')
+  const [stats, setStats] = useState(null)
+  const [apiOnline, setApiOnline] = useState(null)
+  const [drawerNctId, setDrawerNctId] = useState(null)
+  const [showSaved, setShowSaved] = useState(false)
+  const [savedTrials, setSavedTrials] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('trialscope_saved') || '[]')
+    } catch {
+      return []
+    }
+  })
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, loading])
+    api
+      .stats()
+      .then((s) => {
+        setStats(s)
+        setApiOnline(true)
+      })
+      .catch(() => setApiOnline(false))
+  }, [])
 
-  useEffect(() => { inputRef.current?.focus() }, [])
-
-  const sendMessage = async (text) => {
-    const question = text || input.trim()
-    if (!question || loading) return
-    
-    setInput('')
-    setMessages(prev => [...prev, { role: 'user', text: question }])
-    setLoading(true)
-    
+  useEffect(() => {
     try {
-      const res = await axios.post('/ask', { question })
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        text: res.data.answer,
-        sources: res.data.sources,
-        time: res.data.time,
-      }])
-    } catch (err) {
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        text: 'Sorry, I encountered an error. Make sure the backend is running on port 8000.',
-      }])
+      localStorage.setItem('trialscope_saved', JSON.stringify(savedTrials))
+    } catch {
+      // ignore storage errors
     }
-    
-    setLoading(false)
-  }
+  }, [savedTrials])
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      sendMessage()
-    }
+  const savedIds = useMemo(() => new Set(savedTrials.map((t) => t.nct_id)), [savedTrials])
+
+  const handleToggleSave = (trial) => {
+    setSavedTrials((prev) => {
+      if (prev.some((t) => t.nct_id === trial.nct_id)) {
+        return prev.filter((t) => t.nct_id !== trial.nct_id)
+      }
+      return [
+        {
+          nct_id: trial.nct_id,
+          title: trial.title,
+          status: trial.status,
+          phase: trial.phase,
+          has_de_site: trial.has_de_site,
+          url: trial.url || `https://clinicaltrials.gov/study/${trial.nct_id}`,
+        },
+        ...prev,
+      ]
+    })
   }
 
   return (
-    <div className="flex flex-col h-screen" style={{ background: 'var(--bg-primary)' }}>
-      {/* Header */}
-      <header style={{ borderBottom: '1px solid var(--border)', padding: '16px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-secondary)' }}>
-        <div className="flex items-center gap-3">
-          <div className="animate-glow" style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'linear-gradient(135deg, var(--accent-dim), var(--accent))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: '15px' }}>
+    <div className="h-screen flex flex-col overflow-hidden">
+      {/* Top Navigation Shell */}
+      <header
+        className="no-print shrink-0 border-b px-4 sm:px-6 h-16 flex items-center justify-between gap-4"
+        style={{ background: 'rgba(10, 17, 30, 0.92)', backdropFilter: 'blur(10px)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-teal-600 flex items-center justify-center font-bold text-slate-950 text-sm shadow-lg shadow-cyan-500/15">
             TS
           </div>
-          <div>
-            <h1 style={{ fontSize: '18px', fontWeight: 600, letterSpacing: '-0.02em' }}>TrialScope Delaware</h1>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Clinical Trial Navigator for Cancer Patients</p>
+          <div className="leading-tight">
+            <div className="font-bold text-sm sm:text-base text-white tracking-tight">
+              TrialScope <span className="text-cyan-400">Delaware</span>
+            </div>
+            <div className="text-[11px] text-slate-400 hidden sm:block">
+              Oncology Clinical Trial & Evidence Navigator
+            </div>
           </div>
         </div>
-        <div className="flex items-center gap-2" style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }}></span>
-          12,761 documents indexed
+
+        {/* Center Tabs */}
+        <nav className="flex items-center gap-1 overflow-x-auto">
+          {TABS.map((t) => {
+            const Icon = t.icon
+            const active = activeTab === t.id
+            return (
+              <button
+                key={t.id}
+                onClick={() => setActiveTab(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                  active
+                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{t.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* Right Status + Shortlist */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setShowSaved(true)}
+            className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-700/80 hover:border-cyan-500/40 text-slate-300 hover:text-white transition cursor-pointer"
+          >
+            <Bookmark className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="mono">{savedTrials.length}</span>
+          </button>
+          <div className="hidden lg:flex items-center gap-1.5 text-[11px] mono text-slate-400 px-2.5 py-1 rounded-lg bg-slate-900/70 border border-slate-800">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                apiOnline === true ? 'bg-emerald-400' : apiOnline === false ? 'bg-rose-400' : 'bg-amber-400'
+              }`}
+            />
+            {stats?.totals?.chunks ? `${stats.totals.chunks.toLocaleString()} chunks` : apiOnline === false ? 'Offline' : 'Connecting...'}
+          </div>
         </div>
       </header>
 
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin" style={{ padding: '24px' }}>
-        {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full" style={{ maxWidth: '600px', margin: '0 auto' }}>
-            <div className="animate-glow" style={{ width: '64px', height: '64px', borderRadius: '20px', background: 'linear-gradient(135deg, var(--accent-dim), var(--accent))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '22px', marginBottom: '24px' }}>
-              TS
-            </div>
-            <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '8px', letterSpacing: '-0.02em' }}>Welcome to TrialScope</h2>
-            <p style={{ fontSize: '15px', color: 'var(--text-secondary)', textAlign: 'center', marginBottom: '32px', lineHeight: '1.6' }}>
-              Ask me about cancer clinical trials in Delaware, treatment options, screening programs, and cancer statistics. I search across 10,980 trials and 937 research articles.
-            </p>
-            <div className="w-full space-y-2">
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Try asking</p>
-              {EXAMPLE_QUESTIONS.map((q, i) => (
-                <button key={i} onClick={() => sendMessage(q)}
-                  style={{ display: 'block', width: '100%', textAlign: 'left', padding: '12px 16px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '10px', color: 'var(--text-secondary)', fontSize: '14px', cursor: 'pointer', transition: 'all 0.2s' }}
-                  onMouseOver={e => { e.target.style.borderColor = 'var(--accent-dim)'; e.target.style.color = 'var(--text-primary)' }}
-                  onMouseOut={e => { e.target.style.borderColor = 'var(--border)'; e.target.style.color = 'var(--text-secondary)' }}>
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div style={{ maxWidth: '800px', margin: '0 auto' }}>
-            {messages.map((msg, i) => <Message key={i} msg={msg} isLast={i === messages.length - 1} />)}
-            {loading && <TypingIndicator />}
-            <div ref={messagesEndRef} />
-          </div>
-        )}
-      </div>
-
-      {/* Input */}
-      <div style={{ borderTop: '1px solid var(--border)', padding: '16px 24px', background: 'var(--bg-secondary)' }}>
-        <div style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', gap: '12px', alignItems: 'center' }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={handleKeyDown}
-            placeholder="Ask about Delaware cancer trials..."
-            disabled={loading}
-            style={{ flex: 1, padding: '14px 18px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: '12px', color: 'var(--text-primary)', fontSize: '15px', outline: 'none', transition: 'border-color 0.2s', fontFamily: "'DM Sans', sans-serif" }}
-            onFocus={e => e.target.style.borderColor = 'var(--accent-dim)'}
-            onBlur={e => e.target.style.borderColor = 'var(--border)'}
+      {/* Main Content Area */}
+      <main className="flex-1 min-h-0 overflow-hidden">
+        {activeTab === 'navigator' && (
+          <NavigatorTab
+            stats={stats}
+            onOpenTrial={setDrawerNctId}
+            savedIds={savedIds}
+            onToggleSave={handleToggleSave}
           />
-          <button onClick={() => sendMessage()} disabled={loading || !input.trim()}
-            style={{ padding: '14px 24px', background: loading || !input.trim() ? 'var(--border)' : 'var(--accent-dim)', color: loading || !input.trim() ? 'var(--text-muted)' : 'white', border: 'none', borderRadius: '12px', fontWeight: 600, fontSize: '14px', cursor: loading || !input.trim() ? 'not-allowed' : 'pointer', transition: 'all 0.2s', fontFamily: "'DM Sans', sans-serif" }}>
-            {loading ? '...' : 'Ask'}
-          </button>
+        )}
+        {activeTab === 'matcher' && (
+          <MatcherTab
+            onOpenTrial={setDrawerNctId}
+            savedIds={savedIds}
+            onToggleSave={handleToggleSave}
+          />
+        )}
+        {activeTab === 'explorer' && <ExplorerTab stats={stats} />}
+        {activeTab === 'evals' && <EvalsTab stats={stats} />}
+      </main>
+
+      {/* Global Clinical Disclaimer Footer */}
+      <footer
+        className="no-print shrink-0 border-t px-4 py-1.5 text-center text-[10px] text-slate-500"
+        style={{ borderColor: 'var(--border)', background: 'var(--bg-primary)' }}
+      >
+        Informational oncology research tool — NOT medical advice. Data: ClinicalTrials.gov v2 · PubMed · openFDA/FAERS · NCI/CDC State Cancer Profiles.
+      </footer>
+
+      {/* Trial Detail Slide-over Drawer */}
+      <TrialDrawer
+        nctId={drawerNctId}
+        zipCode="19713"
+        onClose={() => setDrawerNctId(null)}
+        isSaved={drawerNctId ? savedIds.has(drawerNctId) : false}
+        onToggleSave={handleToggleSave}
+      />
+
+      {/* Saved Shortlist Modal */}
+      {showSaved && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print">
+          <div className="absolute inset-0 bg-black/65" onClick={() => setShowSaved(false)} />
+          <div
+            className="relative z-10 w-full max-w-lg rounded-2xl border p-5 space-y-4 max-h-[80vh] flex flex-col"
+            style={{ background: 'var(--bg-secondary)', borderColor: 'var(--border-strong)' }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">Saved Trial Shortlist ({savedTrials.length})</h3>
+              <button onClick={() => setShowSaved(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto space-y-2.5 flex-1">
+              {savedTrials.length === 0 ? (
+                <p className="text-xs text-slate-400 py-8 text-center">
+                  Bookmark any clinical trial from the AI Navigator, Trial Matcher, or Detail Drawer to keep a shortlist for your oncologist visit.
+                </p>
+              ) : (
+                savedTrials.map((t) => {
+                  const st = statusMeta(t.status)
+                  return (
+                    <div key={t.nct_id} className="rounded-xl p-3 border text-xs flex items-start justify-between gap-2" style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <button
+                            onClick={() => {
+                              setShowSaved(false)
+                              setDrawerNctId(t.nct_id)
+                            }}
+                            className="mono font-semibold text-cyan-300 hover:underline cursor-pointer"
+                          >
+                            {t.nct_id}
+                          </button>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.label}</span>
+                        </div>
+                        <div className="text-slate-200 line-clamp-2">{t.title}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <a href={t.url} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-cyan-300">
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                        <button onClick={() => handleToggleSave(t)} className="text-slate-400 hover:text-rose-300 cursor-pointer">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
         </div>
-        <p style={{ textAlign: 'center', fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>
-          Powered by FAISS + Groq Llama 3.3 70B | Data from ClinicalTrials.gov, PubMed, FDA
-        </p>
-      </div>
+      )}
     </div>
   )
 }

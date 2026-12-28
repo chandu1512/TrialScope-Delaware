@@ -6,29 +6,36 @@ venv/
 .venv/
 dist/
 build/
+.pytest_cache/
 
 # Environment
 .env
 .env.local
 
-# Data (large files — collected locally, stored in S3)
-data/raw_trials/
-data/fda_reviews/
-data/de_reports/
-data/pubmed/
+# Raw large data (generated/synced via scripts & GitHub Actions)
+backend/data/raw_trials/
+backend/data/fda_reviews/
+backend/data/de_reports/
+backend/data/pubmed/
+backend/data/embeddings/
+backend/data/faiss_index/
+backend/data/processed_chunks/
+backend/data/vector_index/
+backend/data/trialscope.db
+backend/data/trialscope.db-shm
+backend/data/trialscope.db-wal
 
-# Keep the data directory structure
-!data/.gitkeep
-!data/raw_trials/.gitkeep
-!data/fda_reviews/.gitkeep
-!data/de_reports/.gitkeep
-!data/pubmed/.gitkeep
+# Keep curated lightweight JSON datasets and evals
+!backend/data/epidemiology/
+!backend/data/fda_openfda/
+!backend/evals/
 
 # Node
 node_modules/
+frontend/node_modules/
 frontend/dist/
 
-# IDE
+# IDE & OS
 .vscode/
 .idea/
 *.swp
@@ -37,7 +44,3 @@ frontend/dist/
 
 # AWS
 .aws/
-backend/data/raw_trials/all_trials_processed.json
-backend/data/raw_trials/raw_api_responses.json
-backend/data/faiss_index/
-backend/data/embeddings/

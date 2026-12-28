@@ -1,0 +1,34 @@
+name: Weekly Data Sync (ClinicalTrials.gov + openFDA + NCI/CDC)
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Every Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - name: Refresh openFDA Oncology Drug Labels & FAERS
+        run: python backend/scripts/collect_openfda.py
+      - name: Refresh NCI/CDC Delaware Cancer Epidemiology
+        run: python backend/scripts/collect_de_epidemiology.py
+      - name: Commit updated public datasets (if changed)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/data/fda_openfda/drugs.json backend/data/epidemiology/delaware_cancer_stats.json
+          if git diff --cached --quiet; then
+            echo "No data changes."
+          else
+            git commit -m "chore(data): weekly sync openFDA + NCI/CDC Delaware statistics"
+            git push
+          fi

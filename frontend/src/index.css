@@ -1,56 +1,146 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap');
-
 :root {
-  --bg-primary: #0a0f1a;
-  --bg-secondary: #111827;
-  --bg-card: #1a2235;
-  --bg-input: #0d1424;
+  --bg-primary: #070d18;
+  --bg-secondary: #0c1424;
+  --bg-card: #121c30;
+  --bg-card-hover: #17233b;
+  --bg-input: #0a1220;
   --accent: #22d3ee;
-  --accent-dim: #0e7490;
+  --accent-strong: #0891b2;
+  --accent-dim: rgba(34, 211, 238, 0.14);
+  --emerald: #34d399;
+  --violet: #a78bfa;
+  --amber: #fbbf24;
+  --rose: #fb7185;
   --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --border: #1e293b;
-  --source-trial: #22d3ee;
-  --source-pubmed: #a78bfa;
-  --source-fda: #fb923c;
+  --text-secondary: #cbd5e1;
+  --text-muted: #7b8fa6;
+  --border: #1e2d45;
+  --border-strong: #2d4263;
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
 
 body {
-  font-family: 'DM Sans', sans-serif;
-  background: var(--bg-primary);
+  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(8, 145, 178, 0.16), transparent),
+    var(--bg-primary);
   color: var(--text-primary);
-  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
 }
 
-.mono { font-family: 'JetBrains Mono', monospace; }
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Markdown answer polish */
+.prose-clinical {
+  font-size: 0.925rem;
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+.prose-clinical h1,
+.prose-clinical h2,
+.prose-clinical h3 {
+  font-weight: 600;
+  color: #f8fafc;
+  margin-top: 1rem;
+  margin-bottom: 0.45rem;
+  letter-spacing: -0.01em;
+}
+.prose-clinical h3 {
+  font-size: 0.98rem;
+  color: #67e8f9;
+}
+.prose-clinical p {
+  margin: 0.45rem 0;
+}
+.prose-clinical ul,
+.prose-clinical ol {
+  margin: 0.45rem 0 0.6rem 1.25rem;
+  padding: 0;
+}
+.prose-clinical li {
+  margin: 0.3rem 0;
+}
+.prose-clinical strong {
+  color: #f8fafc;
+  font-weight: 600;
+}
+.prose-clinical blockquote {
+  border-left: 2px solid var(--accent-strong);
+  padding: 0.4rem 0.8rem;
+  margin: 0.7rem 0;
+  background: rgba(34, 211, 238, 0.05);
+  border-radius: 0 6px 6px 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.prose-clinical code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82em;
+  background: rgba(148, 163, 184, 0.14);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
 
 @keyframes fadeUp {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 20px rgba(34, 211, 238, 0.1); }
-  50% { box-shadow: 0 0 40px rgba(34, 211, 238, 0.2); }
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
 }
 
 @keyframes typing {
-  0%, 60%, 100% { opacity: 0.3; }
+  0%, 60%, 100% { opacity: 0.25; }
   30% { opacity: 1; }
 }
 
-.animate-fade-up { animation: fadeUp 0.4s ease-out forwards; }
-.animate-glow { animation: pulse-glow 3s ease-in-out infinite; }
+.animate-fade-up { animation: fadeUp 0.28s ease-out forwards; }
+.animate-slide-in { animation: slideInRight 0.25s ease-out forwards; }
+.typing-dot:nth-child(1) { animation: typing 1.3s infinite 0s; }
+.typing-dot:nth-child(2) { animation: typing 1.3s infinite 0.2s; }
+.typing-dot:nth-child(3) { animation: typing 1.3s infinite 0.4s; }
 
-.typing-dot:nth-child(1) { animation: typing 1.4s infinite 0s; }
-.typing-dot:nth-child(2) { animation: typing 1.4s infinite 0.2s; }
-.typing-dot:nth-child(3) { animation: typing 1.4s infinite 0.4s; }
+/* Custom subtle scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #3b567e; }
 
-.scrollbar-thin::-webkit-scrollbar { width: 4px; }
-.scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
-.scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+/* Clean print stylesheet for "Oncologist Visit Brief" */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-card {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}
+.print-only {
+  display: none;
+}

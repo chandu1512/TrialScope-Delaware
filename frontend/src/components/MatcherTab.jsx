@@ -1,0 +1,399 @@
+import { useState } from 'react'
+import {
+  CheckCircle2,
+  AlertTriangle,
+  HelpCircle,
+  Printer,
+  Bookmark,
+  BookmarkCheck,
+  MapPin,
+  Search,
+  Stethoscope,
+} from 'lucide-react'
+import { api, statusMeta } from '../api'
+
+const CANCER_OPTIONS = [
+  'Breast', 'Lung', 'Colorectal', 'Prostate', 'Melanoma',
+  'Pancreatic', 'Ovarian', 'Leukemia', 'Lymphoma', 'Bladder',
+  'Kidney', 'Liver', 'Brain', 'Head & Neck', 'Thyroid', 'Endometrial', 'Gastric',
+]
+
+const BIOMARKER_OPTIONS = [
+  'TNBC', 'HER2+', 'HR+/ER+', 'BRCA1/2', 'EGFR', 'KRAS',
+  'ALK', 'ROS1', 'BRAF', 'PD-L1/PD-1', 'MSI-H/dMMR', 'PIK3CA',
+]
+
+const PRIOR_TX_OPTIONS = [
+  'Chemotherapy', 'Immunotherapy', 'Radiation', 'Surgery', 'Hormone therapy', 'PARP inhibitor',
+]
+
+function CheckIcon({ status }) {
+  if (status === 'pass') return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+  if (status === 'warn' || status === 'fail') return <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+  return <HelpCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+}
+
+function ScoreRing({ score }) {
+  const color = score >= 76 ? '#34d399' : score >= 56 ? '#22d3ee' : '#fbbf24'
+  const circumference = 2 * Math.PI * 20
+  const dash = (score / 100) * circumference
+  return (
+    <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+      <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="20" stroke="#1e293b" strokeWidth="4" fill="none" />
+        <circle
+          cx="24" cy="24" r="20" stroke={color} strokeWidth="4" fill="none"
+          strokeDasharray={`${dash} ${circumference}`} strokeLinecap="round"
+        />
+      </svg>
+      <span className="absolute mono text-xs font-bold text-white">{score}</span>
+    </div>
+  )
+}
+
+export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
+  const [cancerType, setCancerType] = useState('Breast')
+  const [stage, setStage] = useState('Stage II')
+  const [biomarkers, setBiomarkers] = useState(['TNBC'])
+  const [age, setAge] = useState('54')
+  const [sex, setSex] = useState('FEMALE')
+  const [ecog, setEcog] = useState('1')
+  const [priorTx, setPriorTx] = useState([])
+  const [zipCode, setZipCode] = useState('19713')
+  const [maxMiles, setMaxMiles] = useState(60)
+  const [deOnly, setDeOnly] = useState(false)
+  const [includeActive, setIncludeActive] = useState(false)
+
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+
+  const toggleItem = (list, setter, val) => {
+    setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val])
+  }
+
+  const runMatch = async (e) => {
+    e?.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      const res = await api.matchTrials({
+        cancer_type: cancerType,
+        stage,
+        biomarkers,
+        age: age ? Number(age) : null,
+        sex,
+        ecog: ecog !== '' ? Number(ecog) : null,
+        prior_treatments: priorTx,
+        zip_code: zipCode || '19713',
+        max_miles: Number(maxMiles),
+        de_only: deOnly,
+        include_active_not_recruiting: includeActive,
+        limit: 20,
+      })
+      setResult(res)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="h-full overflow-y-auto px-4 sm:px-6 py-6">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Intake Form */}
+        <form
+          onSubmit={runMatch}
+          className="lg:col-span-4 rounded-2xl p-5 border space-y-4 h-fit no-print"
+          style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center gap-2">
+            <Stethoscope className="w-4 h-4 text-cyan-400" />
+            <h2 className="text-base font-semibold text-white">Patient Pre-Screening Profile</h2>
+          </div>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Checks recruiting protocols across Delaware & the PA/MD/NJ corridor against age, sex, biomarkers, stage, ECOG, and prior therapy criteria.
+          </p>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Cancer Type</label>
+              <select
+                value={cancerType}
+                onChange={(e) => setCancerType(e.target.value)}
+                className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 outline-none"
+              >
+                {CANCER_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Stage</label>
+              <select
+                value={stage}
+                onChange={(e) => setStage(e.target.value)}
+                className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 outline-none"
+              >
+                {['Stage I', 'Stage II', 'Stage III', 'Stage IV / Metastatic', 'Recurrent', 'Not sure'].map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Age</label>
+              <input
+                type="number" min="0" max="120" value={age}
+                onChange={(e) => setAge(e.target.value)}
+                className="w-full mono text-xs px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Sex</label>
+              <select
+                value={sex} onChange={(e) => setSex(e.target.value)}
+                className="w-full text-xs px-2 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 outline-none"
+              >
+                <option value="FEMALE">Female</option>
+                <option value="MALE">Male</option>
+                <option value="ALL">Any</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">ECOG</label>
+              <select
+                value={ecog} onChange={(e) => setEcog(e.target.value)}
+                className="w-full mono text-xs px-2 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 outline-none"
+              >
+                <option value="">Any</option>
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-300 mb-1.5">Biomarkers / Tumor Markers</label>
+            <div className="flex flex-wrap gap-1.5">
+              {BIOMARKER_OPTIONS.map((bm) => {
+                const active = biomarkers.includes(bm)
+                return (
+                  <button
+                    key={bm} type="button" onClick={() => toggleItem(biomarkers, setBiomarkers, bm)}
+                    className={`mono text-[11px] px-2 py-1 rounded-md border transition cursor-pointer ${
+                      active
+                        ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
+                        : 'border-slate-700 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {bm}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-300 mb-1.5">Prior Treatments</label>
+            <div className="flex flex-wrap gap-1.5">
+              {PRIOR_TX_OPTIONS.map((tx) => {
+                const active = priorTx.includes(tx)
+                return (
+                  <button
+                    key={tx} type="button" onClick={() => toggleItem(priorTx, setPriorTx, tx)}
+                    className={`text-[11px] px-2 py-1 rounded-md border transition cursor-pointer ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                        : 'border-slate-700 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {tx}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">ZIP Code</label>
+              <input
+                value={zipCode} onChange={(e) => setZipCode(e.target.value.slice(0, 5))}
+                placeholder="19713"
+                className="w-full mono text-xs px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                Max Radius: <span className="mono text-cyan-300">{maxMiles} mi</span>
+              </label>
+              <input
+                type="range" min="15" max="150" step="5" value={maxMiles}
+                onChange={(e) => setMaxMiles(e.target.value)}
+                className="w-full accent-cyan-400 mt-2"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5 text-xs text-slate-300">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={deOnly} onChange={(e) => setDeOnly(e.target.checked)} className="accent-emerald-400" />
+              Delaware sites only
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={includeActive} onChange={(e) => setIncludeActive(e.target.checked)} className="accent-cyan-400" />
+              Include Active (Not Recruiting) trials
+            </label>
+          </div>
+
+          <button
+            type="submit" disabled={loading}
+            className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+          >
+            <Search className="w-4 h-4" />
+            {loading ? 'Screening Protocols...' : 'Find Matching Trials'}
+          </button>
+        </form>
+
+        {/* Results Column */}
+        <div className="lg:col-span-8 space-y-4">
+          {/* Print-only header */}
+          <div className="print-only mb-4 pb-3 border-b border-slate-300">
+            <h1 className="text-xl font-bold">TrialScope Delaware — Oncologist Visit Brief</h1>
+            <p className="text-sm text-slate-600">
+              Profile: {cancerType} · {stage} · Age {age || 'N/A'} · Sex {sex} · Biomarkers: {biomarkers.join(', ') || 'None specified'} · ZIP {zipCode} ({maxMiles} mi)
+            </p>
+          </div>
+
+          {error && (
+            <div className="rounded-xl p-3 border border-rose-500/35 bg-rose-500/10 text-sm text-rose-300">{error}</div>
+          )}
+
+          {!result && !loading && (
+            <div
+              className="rounded-2xl border border-dashed p-10 text-center space-y-2"
+              style={{ borderColor: 'var(--border-strong)', background: 'rgba(18, 28, 48, 0.35)' }}
+            >
+              <h3 className="text-base font-semibold text-white">Structured Clinical Pre-Screening</h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                Select your cancer type, biomarkers, and ZIP code on the left to generate ranked recruiting trials with a criterion-by-criterion checklist and printable doctor visit questions.
+              </p>
+            </div>
+          )}
+
+          {result && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-semibold text-white">
+                    {result.matches.length} Ranked Matches
+                    <span className="text-xs font-normal text-slate-400 ml-2">
+                      (screened {result.total_candidates_screened} active protocols)
+                    </span>
+                  </h3>
+                </div>
+                <button
+                  onClick={() => window.print()}
+                  className="no-print inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-700 hover:border-cyan-500/40 text-slate-200 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-cyan-400" /> Print Oncologist Visit Brief
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {result.matches.map((m) => {
+                  const st = statusMeta(m.trial.status)
+                  const saved = savedIds.has(m.trial.nct_id)
+                  return (
+                    <div
+                      key={m.trial.nct_id}
+                      className="rounded-2xl p-4 sm:p-5 border space-y-3 print-card animate-fade-up"
+                      style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <ScoreRing score={m.match_score} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <button
+                              onClick={() => onOpenTrial(m.trial.nct_id)}
+                              className="mono text-xs font-semibold text-cyan-300 hover:underline cursor-pointer"
+                            >
+                              {m.trial.nct_id}
+                            </button>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.label}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                              {m.trial.phase}
+                            </span>
+                            {m.trial.has_de_site && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                Delaware Site
+                              </span>
+                            )}
+                            {m.trial.distance_miles !== null && (
+                              <span className="mono text-[11px] text-cyan-300 inline-flex items-center gap-0.5 ml-auto">
+                                <MapPin className="w-3 h-3" /> {m.trial.distance_miles} mi
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => onOpenTrial(m.trial.nct_id)}
+                            className="text-left text-sm font-semibold text-white hover:text-cyan-200 leading-snug cursor-pointer"
+                          >
+                            {m.trial.title}
+                          </button>
+                          {m.trial.nearest_site && (
+                            <div className="text-xs text-slate-400 mt-0.5">{m.trial.nearest_site}</div>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => onToggleSave(m.trial)}
+                          className="no-print text-slate-400 hover:text-cyan-300 cursor-pointer shrink-0"
+                        >
+                          {saved ? <BookmarkCheck className="w-4 h-4 text-cyan-300" /> : <Bookmark className="w-4 h-4" />}
+                        </button>
+                      </div>
+
+                      {/* Criterion Checklist */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-slate-800/80">
+                        {m.checks.map((c, idx) => (
+                          <div key={idx} className="flex items-start gap-2 text-xs">
+                            <CheckIcon status={c.status} />
+                            <div className="min-w-0">
+                              <span className="font-medium text-slate-200">{c.criterion}:</span>{' '}
+                              <span className="text-slate-400">{c.detail}</span>
+                              {c.evidence && (
+                                <div className="text-[11px] text-slate-500 italic mt-0.5 line-clamp-1">
+                                  “{c.evidence}”
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Questions for Oncologist */}
+                      {m.questions_for_doctor?.length > 0 && (
+                        <div className="rounded-xl p-3 bg-cyan-500/6 border border-cyan-500/20 text-xs">
+                          <div className="font-semibold text-cyan-300 mb-1">Questions to ask your oncologist:</div>
+                          <ul className="list-disc list-inside text-slate-300 space-y-0.5">
+                            {m.questions_for_doctor.map((q, qi) => <li key={qi}>{q}</li>)}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              <p className="text-[11px] text-slate-500 pt-2">{result.disclaimer}</p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
