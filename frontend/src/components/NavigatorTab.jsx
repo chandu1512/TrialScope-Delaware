@@ -3,42 +3,40 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   Send,
-  Sparkles,
-  Filter,
-  ShieldCheck,
+  SlidersHorizontal,
   MapPin,
-  Clock,
   Bookmark,
   BookmarkCheck,
   ExternalLink,
   RotateCcw,
+  ArrowUpRight,
 } from 'lucide-react'
 import { api, statusMeta } from '../api'
 
 const EXAMPLE_QUESTIONS = [
-  { label: 'DE Breast Cancer', q: 'Are there breast cancer trials recruiting near Newark, Delaware?' },
-  { label: 'TNBC Trials', q: 'Which recruiting trials target triple negative breast cancer (TNBC)?' },
-  { label: 'FDA Drug Safety', q: 'Explain the side effects and FAERS warnings of pembrolizumab (Keytruda).' },
-  { label: 'DE Disparities', q: 'What are the cancer mortality and incidence rates in Delaware by county?' },
-  { label: 'Helen F. Graham', q: 'What clinical trials is Helen F. Graham Cancer Center running?' },
-  { label: 'KRAS G12C Lung', q: 'Are there KRAS G12C lung cancer trials in the DE/PA/MD/NJ corridor?' },
+  'Are there breast cancer trials recruiting near Newark, Delaware?',
+  'Which recruiting trials focus on triple-negative breast cancer?',
+  'What are the known side effects of pembrolizumab (Keytruda)?',
+  'How do cancer mortality rates compare across Delaware counties?',
+  'Which clinical trials is Helen F. Graham Cancer Center running?',
+  'Are there KRAS G12C lung cancer trials in DE, PA, MD, or NJ?',
 ]
 
-function SourcePill({ source, onOpenTrial }) {
-  const palette = {
-    trial: 'bg-cyan-500/12 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/20',
-    pubmed: 'bg-violet-500/12 text-violet-300 border-violet-500/30 hover:bg-violet-500/20',
-    fda: 'bg-amber-500/12 text-amber-300 border-amber-500/30 hover:bg-amber-500/20',
-    epidemiology: 'bg-emerald-500/12 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20',
+function SourceLink({ source, onOpenTrial }) {
+  const styles = {
+    trial: 'bg-[#e6f1f1] text-[#0d5c63] border-[#b6d6d8] hover:bg-[#d8eaea]',
+    pubmed: 'bg-[#eef0f7] text-[#394878] border-[#c9d0e4] hover:bg-[#e1e5f2]',
+    fda: 'bg-[#fbf3e3] text-[#8c5a13] border-[#e8cfa0] hover:bg-[#f6e8cc]',
+    epidemiology: 'bg-[#eaf4ef] text-[#1f6f4a] border-[#b9dccb] hover:bg-[#dceee5]',
   }
-  const cls = palette[source.type] || palette.trial
-  const prefix =
+  const cls = styles[source.type] || styles.trial
+  const label =
     source.type === 'trial'
       ? source.id
       : source.type === 'pubmed'
-      ? `PMID:${source.id}`
+      ? `PMID ${source.id}`
       : source.type === 'fda'
-      ? `FDA:${source.id}`
+      ? `FDA: ${source.id}`
       : source.id
 
   if (source.type === 'trial') {
@@ -46,10 +44,9 @@ function SourcePill({ source, onOpenTrial }) {
       <button
         onClick={() => onOpenTrial(source.id)}
         title={source.title}
-        className={`mono text-[11px] px-2 py-0.5 rounded border inline-flex items-center gap-1 transition cursor-pointer ${cls}`}
+        className={`mono text-[11px] px-2 py-0.5 rounded border transition cursor-pointer ${cls}`}
       >
-        {source.verified_in_answer && <ShieldCheck className="w-3 h-3" />}
-        {prefix}
+        {label}
       </button>
     )
   }
@@ -59,54 +56,52 @@ function SourcePill({ source, onOpenTrial }) {
       target="_blank"
       rel="noreferrer"
       title={source.title}
-      className={`mono text-[11px] px-2 py-0.5 rounded border inline-flex items-center gap-1 transition ${cls}`}
+      className={`mono text-[11px] px-2 py-0.5 rounded border transition inline-flex items-center gap-1 ${cls}`}
     >
-      {source.verified_in_answer && <ShieldCheck className="w-3 h-3" />}
-      {prefix}
+      {label}
     </a>
   )
 }
 
-function TrialCardMini({ card, onOpenTrial, isSaved, onToggleSave }) {
+function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
   const st = statusMeta(card.status)
   return (
-    <div
-      className="rounded-xl p-3.5 border transition hover:border-cyan-500/45 flex flex-col gap-2"
-      style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
-    >
+    <article className="surface-card rounded-lg p-3.5 flex flex-col gap-2 transition hover:border-[#b6d6d8]">
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={() => onOpenTrial(card.nct_id)}
-            className="mono text-[11px] font-semibold text-cyan-300 hover:underline cursor-pointer"
+            className="mono text-[11px] font-medium text-[#0d5c63] hover:underline cursor-pointer"
           >
             {card.nct_id}
           </button>
           <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.label}</span>
           {card.has_de_site && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#eaf4ef] text-[#1f6f4a] border border-[#b9dccb]">
               DE
             </span>
           )}
         </div>
         <button
           onClick={() => onToggleSave(card)}
-          className="text-slate-400 hover:text-cyan-300 transition cursor-pointer shrink-0"
+          className="text-[#66727f] hover:text-[#0d5c63] cursor-pointer shrink-0"
           title={isSaved ? 'Saved' : 'Save trial'}
         >
-          {isSaved ? <BookmarkCheck className="w-4 h-4 text-cyan-300" /> : <Bookmark className="w-4 h-4" />}
+          {isSaved ? <BookmarkCheck className="w-4 h-4 text-[#0d5c63]" /> : <Bookmark className="w-4 h-4" />}
         </button>
       </div>
+
       <button
         onClick={() => onOpenTrial(card.nct_id)}
-        className="text-left text-xs font-medium text-slate-100 leading-snug line-clamp-2 hover:text-cyan-200 transition cursor-pointer"
+        className="text-left text-[13px] font-medium text-[#182026] leading-snug line-clamp-2 hover:text-[#0d5c63] transition cursor-pointer"
       >
         {card.title}
       </button>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[#5a6672]">
         <span>{card.phase}</span>
         {card.distance_miles !== null && card.distance_miles !== undefined && (
-          <span className="mono text-cyan-300">{card.distance_miles} mi</span>
+          <span className="mono text-[#0d5c63] font-medium">{card.distance_miles} mi</span>
         )}
         {card.nearest_site && (
           <span className="inline-flex items-center gap-1 truncate max-w-full">
@@ -115,32 +110,24 @@ function TrialCardMini({ card, onOpenTrial, isSaved, onToggleSave }) {
           </span>
         )}
       </div>
-      {card.biomarkers?.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {card.biomarkers.slice(0, 3).map((b) => (
-            <span key={b} className="mono text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25">
-              {b}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px]">
+
+      <div className="flex items-center justify-between pt-2 border-t text-[11.5px]" style={{ borderColor: 'var(--border)' }}>
         <button
           onClick={() => onOpenTrial(card.nct_id)}
-          className="text-cyan-300 hover:text-cyan-200 font-medium cursor-pointer"
+          className="text-[#0d5c63] hover:underline font-medium cursor-pointer"
         >
-          View protocol →
+          Read protocol
         </button>
         <a
           href={card.url}
           target="_blank"
           rel="noreferrer"
-          className="text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"
+          className="text-[#66727f] hover:text-[#182026] inline-flex items-center gap-0.5"
         >
           CT.gov <ExternalLink className="w-3 h-3" />
         </a>
       </div>
-    </div>
+    </article>
   )
 }
 
@@ -166,12 +153,11 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
     setInput('')
 
     const history = messages.slice(-6).map((m) => ({ role: m.role, content: m.text }))
-    const userMsg = { role: 'user', text: question }
     const assistantIdx = messages.length + 1
 
     setMessages((prev) => [
       ...prev,
-      userMsg,
+      { role: 'user', text: question },
       { role: 'assistant', text: '', sources: [], grounding: null, streaming: true },
     ])
     setLoading(true)
@@ -192,12 +178,7 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
             setMessages((prev) =>
               prev.map((m, i) =>
                 i === assistantIdx
-                  ? {
-                      ...m,
-                      sources: meta.sources || [],
-                      retrievalMs: meta.retrieval_time_ms,
-                      queryExpanded: meta.query_expanded,
-                    }
+                  ? { ...m, sources: meta.sources || [], retrievalMs: meta.retrieval_time_ms }
                   : m
               )
             )
@@ -211,12 +192,7 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
             setMessages((prev) =>
               prev.map((m, i) =>
                 i === assistantIdx
-                  ? {
-                      ...m,
-                      streaming: false,
-                      grounding: done.grounding,
-                      totalTime: done.total_time_s,
-                    }
+                  ? { ...m, streaming: false, grounding: done.grounding, totalTime: done.total_time_s }
                   : m
               )
             )
@@ -230,7 +206,7 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
             ? {
                 ...m,
                 streaming: false,
-                text: `Unable to reach the TrialScope API (${err.message}). Make sure the backend is running on port 8000.`,
+                text: `We couldn't reach the search service right now (${err.message}). Please check that the backend server is running.`,
               }
             : m
         )
@@ -242,48 +218,50 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
 
   return (
     <div className="h-full grid grid-cols-1 xl:grid-cols-12 overflow-hidden">
-      {/* Main Chat Column */}
+      {/* Main Column */}
       <div className="xl:col-span-8 flex flex-col min-h-0 h-full overflow-hidden">
-        {/* Compact Filter Bar */}
+        {/* Quiet Filter Toolbar */}
         <div
-          className="px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-2"
-          style={{ borderColor: 'var(--border)', background: 'rgba(12, 20, 36, 0.55)' }}
+          className="px-4 sm:px-7 py-2 border-b flex flex-wrap items-center justify-between gap-2"
+          style={{ borderColor: 'var(--border)', background: 'var(--bg-subtle)' }}
         >
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setShowFilters((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg border border-slate-700 hover:border-cyan-500/40 text-slate-300 cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded border bg-white text-[#43505c] hover:text-[#182026] cursor-pointer"
+              style={{ borderColor: 'var(--border-strong)' }}
             >
-              <Filter className="w-3.5 h-3.5 text-cyan-400" /> Filters
+              <SlidersHorizontal className="w-3.5 h-3.5" /> Narrow results
             </button>
             <button
               onClick={() => setDeOnly((v) => !v)}
-              className={`text-xs px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+              className={`text-[12px] px-2.5 py-1 rounded border transition cursor-pointer ${
                 deOnly
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'border-slate-700/80 text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#eaf4ef] border-[#1f6f4a] text-[#1f6f4a] font-medium'
+                  : 'bg-white border-[#d6d2c8] text-[#43505c] hover:border-[#b8b2a5]'
               }`}
             >
-              DE Sites Only
+              Delaware only
             </button>
             <button
               onClick={() => setRecruitingOnly((v) => !v)}
-              className={`text-xs px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+              className={`text-[12px] px-2.5 py-1 rounded border transition cursor-pointer ${
                 recruitingOnly
-                  ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                  : 'border-slate-700/80 text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#e6f1f1] border-[#0d5c63] text-[#0d5c63] font-medium'
+                  : 'bg-white border-[#d6d2c8] text-[#43505c] hover:border-[#b8b2a5]'
               }`}
             >
-              Recruiting Only
+              Recruiting only
             </button>
             {(showFilters || cancerFilter) && (
               <>
                 <select
                   value={cancerFilter}
                   onChange={(e) => setCancerFilter(e.target.value)}
-                  className="text-xs px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 outline-none"
+                  className="text-[12px] px-2.5 py-1 rounded border bg-white text-[#182026] outline-none"
+                  style={{ borderColor: 'var(--border-strong)' }}
                 >
-                  <option value="">All Cancer Types</option>
+                  <option value="">All cancers</option>
                   {['Breast', 'Lung', 'Colorectal', 'Prostate', 'Melanoma', 'Pancreatic', 'Ovarian', 'Leukemia', 'Lymphoma', 'Bladder', 'Kidney', 'Brain', 'Pediatric'].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
@@ -291,8 +269,10 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
                 <input
                   value={zipCode}
                   onChange={(e) => setZipCode(e.target.value.slice(0, 5))}
-                  placeholder="DE ZIP"
-                  className="w-20 mono text-xs px-2 py-1 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 outline-none"
+                  placeholder="ZIP"
+                  aria-label="ZIP code for distance"
+                  className="w-20 mono text-[12px] px-2 py-1 rounded border bg-white text-[#182026] outline-none"
+                  style={{ borderColor: 'var(--border-strong)' }}
                 />
               </>
             )}
@@ -303,118 +283,94 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
                 setMessages([])
                 setLatestCards([])
               }}
-              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1 text-[12px] text-[#5a6672] hover:text-[#182026] cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> New Chat
+              <RotateCcw className="w-3.5 h-3.5" /> Start over
             </button>
           )}
         </div>
 
-        {/* Scrollable Message Stream */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+        {/* Scrollable Area */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-5">
           {messages.length === 0 ? (
-            <div className="max-w-2xl mx-auto py-6 sm:py-10 animate-fade-up">
-              <div className="inline-flex items-center gap-2 text-xs font-medium px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 mb-4">
-                <Sparkles className="w-3.5 h-3.5" />
-                Hybrid RRF Search · Verified Inline Citations
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white mb-2">
-                Delaware Oncology Trial Navigator
-              </h2>
-              <p className="text-sm text-slate-300 leading-relaxed mb-6">
-                Ask plain-English questions across{' '}
-                <strong className="text-white">{stats?.totals?.trials?.toLocaleString() || '10,980'} clinical trials</strong>{' '}
-                ({stats?.totals?.de_trials?.toLocaleString() || '1,107'} in Delaware),{' '}
-                <strong className="text-white">{stats?.totals?.pubmed_articles?.toLocaleString() || '937'} PubMed articles</strong>,{' '}
-                <strong className="text-white">{stats?.totals?.fda_drugs || 20} openFDA oncology drug labels + FAERS reports</strong>, and{' '}
-                <strong className="text-white">NCI/CDC county cancer statistics</strong>.
+            <div className="max-w-2xl mx-auto py-2 sm:py-3 animate-fade-up">
+              <p className="text-[11.5px] font-medium uppercase tracking-wider text-[#0d5c63] mb-1.5">
+                Delaware & Mid-Atlantic Oncology
+              </p>
+              <h1 className="font-editorial text-[28px] sm:text-[32px] font-semibold tracking-tight text-[#182026] leading-[1.15] mb-2">
+                Find clinical trials you can actually read and bring to your doctor.
+              </h1>
+              <p className="text-[13.5px] text-[#43505c] leading-relaxed mb-4">
+                Search across{' '}
+                <span className="font-semibold text-[#182026]">
+                  {stats?.totals?.trials?.toLocaleString() || '10,980'} clinical studies
+                </span>{' '}
+                ({stats?.totals?.de_trials?.toLocaleString() || '1,107'} with Delaware sites),{' '}
+                {stats?.totals?.pubmed_articles?.toLocaleString() || '937'} PubMed papers,{' '}
+                {stats?.totals?.fda_drugs || 20} FDA drug safety profiles, and county-level NCI/CDC cancer data. Every answer links directly to its source.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {EXAMPLE_QUESTIONS.map((ex, i) => (
-                  <button
-                    key={i}
-                    onClick={() => sendMessage(ex.q)}
-                    className="text-left p-3.5 rounded-xl border transition hover:border-cyan-500/45 hover:bg-slate-800/40 cursor-pointer group"
-                    style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
-                  >
-                    <div className="text-[10px] mono uppercase tracking-wider text-cyan-400 mb-1">
-                      {ex.label}
-                    </div>
-                    <div className="text-xs text-slate-200 group-hover:text-white leading-snug">
-                      {ex.q}
-                    </div>
-                  </button>
-                ))}
+              <div className="border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+                <p className="text-[11.5px] font-medium text-[#66727f] mb-2">Common questions</p>
+                <div className="divide-y rounded-lg border bg-white" style={{ borderColor: 'var(--border)' }}>
+                  {EXAMPLE_QUESTIONS.map((q, i) => (
+                    <button
+                      key={i}
+                      onClick={() => sendMessage(q)}
+                      className="w-full text-left px-3.5 py-2 text-[13px] text-[#182026] hover:bg-[#f6f4ef] flex items-center justify-between gap-3 transition cursor-pointer group"
+                    >
+                      <span>{q}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#8c96a0] group-hover:text-[#0d5c63] shrink-0 transition" />
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : (
-            <div className="max-w-3xl mx-auto space-y-5">
+            <div className="max-w-3xl mx-auto space-y-6">
               {messages.map((msg, i) => (
                 <div key={i} className="animate-fade-up">
                   {msg.role === 'user' ? (
-                    <div className="flex justify-end">
-                      <div className="max-w-[82%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-cyan-600/25 border border-cyan-500/35 text-sm text-white">
-                        {msg.text}
-                      </div>
+                    <div className="border-l-2 border-[#0d5c63] pl-4 py-1">
+                      <div className="text-[11px] font-medium text-[#66727f] mb-0.5">Your question</div>
+                      <div className="text-[15px] font-medium text-[#182026]">{msg.text}</div>
                     </div>
                   ) : (
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-teal-600 flex items-center justify-center text-xs font-bold text-slate-950 shrink-0 mt-0.5">
-                        TS
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div
-                          className="rounded-2xl rounded-tl-sm px-5 py-4 border"
-                          style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
-                        >
-                          {msg.text ? (
-                            <div className="prose-clinical">
-                              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                {msg.text}
-                              </ReactMarkdown>
+                    <div className="surface-card rounded-lg px-5 py-4">
+                      {msg.text ? (
+                        <div className="prose-clinical">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.text}</ReactMarkdown>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 py-1.5">
+                          <span className="typing-dot w-1.5 h-1.5 rounded-full bg-[#0d5c63]" />
+                          <span className="typing-dot w-1.5 h-1.5 rounded-full bg-[#0d5c63]" />
+                          <span className="typing-dot w-1.5 h-1.5 rounded-full bg-[#0d5c63]" />
+                          <span className="text-[12.5px] text-[#66727f] ml-2">
+                            Checking trials, FDA labels, and published research...
+                          </span>
+                        </div>
+                      )}
+
+                      {(msg.sources?.length > 0 || msg.grounding) && (
+                        <div className="mt-4 pt-3 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
+                          {msg.sources?.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11.5px] text-[#66727f] mr-1">Cited sources:</span>
+                              {msg.sources.slice(0, 8).map((s, idx) => (
+                                <SourceLink key={idx} source={s} onOpenTrial={onOpenTrial} />
+                              ))}
                             </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5 py-1">
-                              <span className="typing-dot w-2 h-2 rounded-full bg-cyan-400" />
-                              <span className="typing-dot w-2 h-2 rounded-full bg-cyan-400" />
-                              <span className="typing-dot w-2 h-2 rounded-full bg-cyan-400" />
-                              <span className="text-xs text-slate-400 ml-2">
-                                Searching hybrid FTS5 + vector index...
-                              </span>
+                          )}
+                          {msg.grounding && (
+                            <div className="text-[11px] text-[#66727f] mono">
+                              {msg.grounding.verified_ids.length}/{msg.grounding.cited_ids.length || msg.sources.length} citations matched source records
+                              {msg.retrievalMs !== undefined ? ` · ${msg.retrievalMs} ms` : ''}
+                              {msg.grounding.provider === 'extractive_fallback' ? ' · grounded summary mode' : ` · ${msg.grounding.provider}`}
                             </div>
                           )}
                         </div>
-
-                        {/* Metadata & Citation Strip */}
-                        {(msg.sources?.length > 0 || msg.grounding) && (
-                          <div className="mt-2.5 space-y-2 pl-1">
-                            {msg.sources?.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[11px] text-slate-400 mr-1">Sources:</span>
-                                {msg.sources.slice(0, 8).map((s, idx) => (
-                                  <SourcePill key={idx} source={s} onOpenTrial={onOpenTrial} />
-                                ))}
-                              </div>
-                            )}
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 mono">
-                              {msg.retrievalMs !== undefined && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-cyan-400" />
-                                  retrieval {msg.retrievalMs}ms
-                                  {msg.totalTime ? ` · total ${msg.totalTime}s` : ''}
-                                </span>
-                              )}
-                              {msg.grounding && (
-                                <span className="inline-flex items-center gap-1 text-emerald-300">
-                                  <ShieldCheck className="w-3 h-3" />
-                                  {Math.round(msg.grounding.citation_precision * 100)}% verified citations · {msg.grounding.provider}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -426,58 +382,55 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
 
         {/* Input Composer */}
         <div
-          className="px-4 sm:px-6 py-3.5 border-t"
-          style={{ borderColor: 'var(--border)', background: 'var(--bg-secondary)' }}
+          className="px-4 sm:px-7 py-3 border-t"
+          style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
         >
           <form
             onSubmit={(e) => {
               e.preventDefault()
               sendMessage()
             }}
-            className="max-w-3xl mx-auto flex gap-2.5"
+            className="max-w-3xl mx-auto flex gap-2"
           >
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={loading}
-              placeholder="Ask about Delaware cancer trials, eligibility, biomarkers, or FDA drug safety..."
-              className="flex-1 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-400 border outline-none transition focus:border-cyan-500/70"
-              style={{ background: 'var(--bg-input)', borderColor: 'var(--border)' }}
+              placeholder="Ask about a cancer type, hospital, biomarker, or drug..."
+              className="flex-1 rounded-md px-3.5 py-2.5 text-[14px] text-[#182026] placeholder-[#828c96] border outline-none transition focus:border-[#0d5c63]"
+              style={{ background: 'var(--bg-page)', borderColor: 'var(--border-strong)' }}
             />
             <button
               type="submit"
               disabled={loading || !input.trim()}
-              className="px-5 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
+              className="px-4 py-2.5 rounded-md bg-[#0d5c63] hover:bg-[#09454b] disabled:bg-[#d8d5cc] disabled:text-[#7c848c] text-white font-medium text-[13.5px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
             >
-              <Send className="w-4 h-4" />
-              <span className="hidden sm:inline">Ask</span>
+              <Send className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Search</span>
             </button>
           </form>
         </div>
       </div>
 
-      {/* Right Context Rail — Live Matched Trial Cards */}
-      <div
+      {/* Right Reading Rail — Referenced Trials */}
+      <aside
         className="hidden xl:flex xl:col-span-4 flex-col h-full border-l overflow-hidden"
-        style={{ borderColor: 'var(--border)', background: 'rgba(10, 18, 32, 0.5)' }}
+        style={{ borderColor: 'var(--border)', background: 'var(--bg-subtle)' }}
       >
-        <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            Referenced Trials {latestCards.length > 0 ? `(${latestCards.length})` : ''}
-          </h3>
-          <span className="mono text-[10px] text-slate-400">ZIP {zipCode || '19713'}</span>
+        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
+          <h2 className="text-[12.5px] font-semibold text-[#182026]">
+            Matching studies {latestCards.length > 0 ? `(${latestCards.length})` : ''}
+          </h2>
+          <span className="mono text-[11px] text-[#66727f]">From ZIP {zipCode || '19713'}</span>
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {latestCards.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-5 text-center text-xs text-slate-400 space-y-2" style={{ borderColor: 'var(--border-strong)' }}>
-              <p className="text-slate-300 font-medium">Interactive trial cards appear here</p>
-              <p>
-                Ask a question to inspect matching protocols, recruitment status, biomarker tags, and drive distance from your ZIP code.
-              </p>
+            <div className="p-5 rounded-lg border border-dashed text-[12.5px] text-[#5a6672] leading-relaxed" style={{ borderColor: 'var(--border-strong)' }}>
+              When you ask a question, matching clinical studies appear here with recruitment status, phase, and approximate distance from your ZIP code.
             </div>
           ) : (
             latestCards.map((card) => (
-              <TrialCardMini
+              <ReferencedTrialCard
                 key={card.nct_id}
                 card={card}
                 onOpenTrial={onOpenTrial}
@@ -487,7 +440,7 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
             ))
           )}
         </div>
-      </div>
+      </aside>
     </div>
   )
 }

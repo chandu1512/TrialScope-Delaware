@@ -86,16 +86,16 @@ export const api = {
 export function statusMeta(status) {
   const s = (status || '').toUpperCase()
   if (s === 'RECRUITING') {
-    return { label: 'Recruiting', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' }
+    return { label: 'Recruiting', cls: 'bg-[#eaf4ef] text-[#1f6f4a] border-[#b9dccb]' }
   }
   if (s === 'ENROLLING_BY_INVITATION') {
-    return { label: 'By Invitation', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35' }
+    return { label: 'By invitation', cls: 'bg-[#e6f1f1] text-[#0d5c63] border-[#b6d6d8]' }
   }
   if (s === 'ACTIVE_NOT_RECRUITING') {
-    return { label: 'Active (Closed)', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' }
+    return { label: 'Active, closed', cls: 'bg-[#fbf3e3] text-[#8c5a13] border-[#e8cfa0]' }
   }
   if (s === 'COMPLETED') {
-    return { label: 'Completed', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/30' }
+    return { label: 'Completed', cls: 'bg-[#f1efe9] text-[#43505c] border-[#dad6cc]' }
   }
-  return { label: status || 'Unknown', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/30' }
+  return { label: status || 'Unknown', cls: 'bg-[#f1efe9] text-[#43505c] border-[#dad6cc]' }
 }

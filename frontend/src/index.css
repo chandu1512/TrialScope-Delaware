@@ -1,24 +1,45 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
 :root {
-  --bg-primary: #070d18;
-  --bg-secondary: #0c1424;
-  --bg-card: #121c30;
-  --bg-card-hover: #17233b;
-  --bg-input: #0a1220;
-  --accent: #22d3ee;
-  --accent-strong: #0891b2;
-  --accent-dim: rgba(34, 211, 238, 0.14);
-  --emerald: #34d399;
-  --violet: #a78bfa;
-  --amber: #fbbf24;
-  --rose: #fb7185;
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #7b8fa6;
-  --border: #1e2d45;
-  --border-strong: #2d4263;
+  --bg-page: #f8f7f4;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1efe9;
+  --bg-hover: #eae7df;
+
+  --ink: #182026;
+  --ink-secondary: #43505c;
+  --ink-muted: #66727f;
+
+  --border: #e3e0d8;
+  --border-strong: #cbc6ba;
+
+  --accent: #0d5c63;
+  --accent-hover: #09454b;
+  --accent-soft: #e6f1f1;
+  --accent-border: #b6d6d8;
+
+  --sage: #1f6f4a;
+  --sage-soft: #eaf4ef;
+  --sage-border: #b9dccb;
+
+  --ochre: #8c5a13;
+  --ochre-soft: #fbf3e3;
+  --ochre-border: #e8cfa0;
+
+  --brick: #9c2f2f;
+  --brick-soft: #fbeef0;
+  --brick-border: #e5bdbd;
+
+  --indigo: #394878;
+  --indigo-soft: #eef0f7;
+  --indigo-border: #c9d0e4;
+
+  --font-serif: 'Newsreader', 'Iowan Old Style', Georgia, Cambria, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-xs: 0 1px 2px rgba(24, 32, 38, 0.04);
+  --shadow-sm: 0 2px 8px rgba(24, 32, 38, 0.06);
 }
 
 * {
@@ -31,71 +52,83 @@ html, body, #root {
 }
 
 body {
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(8, 145, 178, 0.16), transparent),
-    var(--bg-primary);
-  color: var(--text-primary);
+  font-family: var(--font-sans);
+  background: var(--bg-page);
+  color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
 }
 
 .mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
 }
 
-/* Markdown answer polish */
+.surface-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Readable editorial markdown inside clinical responses */
 .prose-clinical {
-  font-size: 0.925rem;
-  line-height: 1.65;
-  color: var(--text-primary);
+  font-size: 0.94rem;
+  line-height: 1.68;
+  color: var(--ink);
 }
 .prose-clinical h1,
 .prose-clinical h2,
 .prose-clinical h3 {
+  font-family: var(--font-serif);
   font-weight: 600;
-  color: #f8fafc;
-  margin-top: 1rem;
-  margin-bottom: 0.45rem;
+  color: var(--ink);
+  margin-top: 1.05rem;
+  margin-bottom: 0.35rem;
   letter-spacing: -0.01em;
 }
 .prose-clinical h3 {
-  font-size: 0.98rem;
-  color: #67e8f9;
+  font-size: 1.06rem;
+  color: var(--accent);
 }
 .prose-clinical p {
   margin: 0.45rem 0;
 }
 .prose-clinical ul,
 .prose-clinical ol {
-  margin: 0.45rem 0 0.6rem 1.25rem;
+  margin: 0.45rem 0 0.65rem 1.25rem;
   padding: 0;
 }
 .prose-clinical li {
-  margin: 0.3rem 0;
+  margin: 0.38rem 0;
 }
 .prose-clinical strong {
-  color: #f8fafc;
+  color: #11181c;
   font-weight: 600;
 }
 .prose-clinical blockquote {
-  border-left: 2px solid var(--accent-strong);
-  padding: 0.4rem 0.8rem;
-  margin: 0.7rem 0;
-  background: rgba(34, 211, 238, 0.05);
+  border-left: 3px solid var(--border-strong);
+  padding: 0.45rem 0.85rem;
+  margin: 0.75rem 0;
+  background: var(--bg-subtle);
   border-radius: 0 6px 6px 0;
-  color: var(--text-secondary);
-  font-size: 0.85rem;
+  color: var(--ink-secondary);
+  font-size: 0.84rem;
 }
 .prose-clinical code {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.82em;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
   padding: 1px 5px;
   border-radius: 4px;
+  color: var(--accent);
 }
 
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(8px); }
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -104,28 +137,28 @@ body {
   to { transform: translateX(0); }
 }
 
-@keyframes typing {
-  0%, 60%, 100% { opacity: 0.25; }
-  30% { opacity: 1; }
+@keyframes pulseDot {
+  0%, 70%, 100% { opacity: 0.3; }
+  35% { opacity: 1; }
 }
 
-.animate-fade-up { animation: fadeUp 0.28s ease-out forwards; }
-.animate-slide-in { animation: slideInRight 0.25s ease-out forwards; }
-.typing-dot:nth-child(1) { animation: typing 1.3s infinite 0s; }
-.typing-dot:nth-child(2) { animation: typing 1.3s infinite 0.2s; }
-.typing-dot:nth-child(3) { animation: typing 1.3s infinite 0.4s; }
+.animate-fade-up { animation: fadeIn 0.22s ease-out forwards; }
+.animate-slide-in { animation: slideInRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.typing-dot:nth-child(1) { animation: pulseDot 1.2s infinite 0s; }
+.typing-dot:nth-child(2) { animation: pulseDot 1.2s infinite 0.18s; }
+.typing-dot:nth-child(3) { animation: pulseDot 1.2s infinite 0.36s; }
 
-/* Custom subtle scrollbars */
-::-webkit-scrollbar { width: 6px; height: 6px; }
+/* Subtle native-feeling scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background: #3b567e; }
+::-webkit-scrollbar-thumb { background: #d4d0c6; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #b8b2a5; }
 
-/* Clean print stylesheet for "Oncologist Visit Brief" */
+/* Print layout for Oncologist Visit Brief */
 @media print {
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #11181c !important;
   }
   .no-print {
     display: none !important;
@@ -136,9 +169,8 @@ body {
   .print-card {
     background: #ffffff !important;
     border: 1px solid #cbd5e1 !important;
-    color: #0f172a !important;
-    break-inside: avoid;
     box-shadow: none !important;
+    break-inside: avoid;
   }
 }
 .print-only {

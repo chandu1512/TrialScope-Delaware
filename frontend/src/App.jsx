@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  MessageSquareText,
-  Stethoscope,
-  BarChart3,
-  Cpu,
-  Bookmark,
-  X,
-  ExternalLink,
-  Trash2,
-} from 'lucide-react'
+import { Bookmark, X, ExternalLink, Trash2 } from 'lucide-react'
 import { api, statusMeta } from './api'
 import NavigatorTab from './components/NavigatorTab'
 import MatcherTab from './components/MatcherTab'
@@ -17,10 +8,10 @@ import EvalsTab from './components/EvalsTab'
 import TrialDrawer from './components/TrialDrawer'
 
 const TABS = [
-  { id: 'navigator', label: 'AI Navigator', icon: MessageSquareText },
-  { id: 'matcher', label: 'Trial Matcher', icon: Stethoscope },
-  { id: 'explorer', label: 'DE & FDA Explorer', icon: BarChart3 },
-  { id: 'evals', label: 'Architecture & Evals', icon: Cpu },
+  { id: 'navigator', label: 'Ask & Search' },
+  { id: 'matcher', label: 'Eligibility Check' },
+  { id: 'explorer', label: 'Delaware & FDA Data' },
+  { id: 'evals', label: 'How It Works' },
 ]
 
 export default function App() {
@@ -77,78 +68,91 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
-      {/* Top Navigation Shell */}
+    <div className="h-screen flex flex-col overflow-hidden" style={{ background: 'var(--bg-page)', color: 'var(--ink)' }}>
+      {/* Editorial Top Header */}
       <header
-        className="no-print shrink-0 border-b px-4 sm:px-6 h-16 flex items-center justify-between gap-4"
-        style={{ background: 'rgba(10, 17, 30, 0.92)', backdropFilter: 'blur(10px)', borderColor: 'var(--border)' }}
+        className="no-print shrink-0 border-b px-4 sm:px-7 h-15 flex items-center justify-between gap-4"
+        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}
       >
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-teal-600 flex items-center justify-center font-bold text-slate-950 text-sm shadow-lg shadow-cyan-500/15">
-            TS
-          </div>
-          <div className="leading-tight">
-            <div className="font-bold text-sm sm:text-base text-white tracking-tight">
-              TrialScope <span className="text-cyan-400">Delaware</span>
-            </div>
-            <div className="text-[11px] text-slate-400 hidden sm:block">
-              Oncology Clinical Trial & Evidence Navigator
-            </div>
-          </div>
+        <div className="flex items-center gap-6 min-w-0">
+          <button
+            onClick={() => setActiveTab('navigator')}
+            className="flex items-center gap-2.5 shrink-0 cursor-pointer text-left"
+          >
+            <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <rect width="32" height="32" rx="7" fill="#0d5c63" />
+              <path d="M16 7.5v17M7.5 16h17" stroke="#f8f7f4" strokeWidth="2.5" strokeLinecap="round" />
+            </svg>
+            <span className="flex items-baseline gap-1.5">
+              <span className="font-editorial text-[19px] font-semibold tracking-tight text-[#182026]">
+                TrialScope
+              </span>
+              <span className="text-[11px] font-medium tracking-wide uppercase text-[#0d5c63]">
+                Delaware
+              </span>
+            </span>
+          </button>
+
+          {/* Calm underline navigation tabs */}
+          <nav className="flex items-center gap-1 sm:gap-2 overflow-x-auto h-15" aria-label="Primary navigation">
+            {TABS.map((t) => {
+              const active = activeTab === t.id
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`h-full px-2.5 sm:px-3 text-[13px] whitespace-nowrap border-b-2 transition cursor-pointer ${
+                    active
+                      ? 'border-[#0d5c63] text-[#182026] font-semibold'
+                      : 'border-transparent text-[#5a6672] hover:text-[#182026] font-medium'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              )
+            })}
+          </nav>
         </div>
 
-        {/* Center Tabs */}
-        <nav className="flex items-center gap-1 overflow-x-auto">
-          {TABS.map((t) => {
-            const Icon = t.icon
-            const active = activeTab === t.id
-            return (
-              <button
-                key={t.id}
-                onClick={() => setActiveTab(t.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                  active
-                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">{t.label}</span>
-              </button>
-            )
-          })}
-        </nav>
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="hidden lg:flex items-center gap-2 text-[12px] text-[#5a6672]">
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{
+                background: apiOnline === true ? '#1f6f4a' : apiOnline === false ? '#9c2f2f' : '#b8860b',
+              }}
+            />
+            <span>
+              {stats?.totals?.trials
+                ? `${stats.totals.trials.toLocaleString()} trials indexed`
+                : apiOnline === false
+                ? 'Server offline'
+                : 'Loading index...'}
+            </span>
+          </div>
 
-        {/* Right Status + Shortlist */}
-        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setShowSaved(true)}
-            className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-700/80 hover:border-cyan-500/40 text-slate-300 hover:text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-1.5 rounded-md border transition cursor-pointer hover:bg-[#f1efe9]"
+            style={{ borderColor: 'var(--border-strong)', color: 'var(--ink)' }}
           >
-            <Bookmark className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="mono">{savedTrials.length}</span>
+            <Bookmark className="w-3.5 h-3.5 text-[#0d5c63]" />
+            <span>Saved</span>
+            <span className="mono text-[11px] text-[#5a6672]">{savedTrials.length}</span>
           </button>
-          <div className="hidden lg:flex items-center gap-1.5 text-[11px] mono text-slate-400 px-2.5 py-1 rounded-lg bg-slate-900/70 border border-slate-800">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                apiOnline === true ? 'bg-emerald-400' : apiOnline === false ? 'bg-rose-400' : 'bg-amber-400'
-              }`}
-            />
-            {stats?.totals?.chunks ? `${stats.totals.chunks.toLocaleString()} chunks` : apiOnline === false ? 'Offline' : 'Connecting...'}
-          </div>
         </div>
       </header>
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <main className="flex-1 min-h-0 overflow-hidden">
-        {activeTab === 'navigator' && (
+        <div className={activeTab === 'navigator' ? 'h-full' : 'hidden'}>
           <NavigatorTab
             stats={stats}
             onOpenTrial={setDrawerNctId}
             savedIds={savedIds}
             onToggleSave={handleToggleSave}
           />
-        )}
+        </div>
         {activeTab === 'matcher' && (
           <MatcherTab
             onOpenTrial={setDrawerNctId}
@@ -160,12 +164,12 @@ export default function App() {
         {activeTab === 'evals' && <EvalsTab stats={stats} />}
       </main>
 
-      {/* Global Clinical Disclaimer Footer */}
+      {/* Quiet Footer Disclaimer */}
       <footer
-        className="no-print shrink-0 border-t px-4 py-1.5 text-center text-[10px] text-slate-500"
-        style={{ borderColor: 'var(--border)', background: 'var(--bg-primary)' }}
+        className="no-print shrink-0 border-t px-4 py-2 text-center text-[11px] text-[#66727f]"
+        style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
       >
-        Informational oncology research tool — NOT medical advice. Data: ClinicalTrials.gov v2 · PubMed · openFDA/FAERS · NCI/CDC State Cancer Profiles.
+        For informational research only — not medical advice. Always discuss trial options with your oncologist. Data from ClinicalTrials.gov, PubMed, openFDA, and NCI/CDC.
       </footer>
 
       {/* Trial Detail Slide-over Drawer */}
@@ -180,47 +184,53 @@ export default function App() {
       {/* Saved Shortlist Modal */}
       {showSaved && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print">
-          <div className="absolute inset-0 bg-black/65" onClick={() => setShowSaved(false)} />
+          <div className="absolute inset-0 bg-[#182026]/35 backdrop-blur-[1px]" onClick={() => setShowSaved(false)} />
           <div
-            className="relative z-10 w-full max-w-lg rounded-2xl border p-5 space-y-4 max-h-[80vh] flex flex-col"
-            style={{ background: 'var(--bg-secondary)', borderColor: 'var(--border-strong)' }}
+            className="relative z-10 w-full max-w-lg rounded-lg border p-5 space-y-4 max-h-[80vh] flex flex-col"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)', boxShadow: 'var(--shadow-sm)' }}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-white">Saved Trial Shortlist ({savedTrials.length})</h3>
-              <button onClick={() => setShowSaved(false)} className="text-slate-400 hover:text-white cursor-pointer">
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+              <h3 className="font-editorial text-lg font-semibold text-[#182026]">
+                Saved trials ({savedTrials.length})
+              </h3>
+              <button onClick={() => setShowSaved(false)} className="text-[#66727f] hover:text-[#182026] cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="overflow-y-auto space-y-2.5 flex-1">
               {savedTrials.length === 0 ? (
-                <p className="text-xs text-slate-400 py-8 text-center">
-                  Bookmark any clinical trial from the AI Navigator, Trial Matcher, or Detail Drawer to keep a shortlist for your oncologist visit.
+                <p className="text-[13px] text-[#66727f] py-8 text-center leading-relaxed">
+                  Bookmark trials as you browse to keep a short list ready for your next oncology appointment.
                 </p>
               ) : (
                 savedTrials.map((t) => {
                   const st = statusMeta(t.status)
                   return (
-                    <div key={t.nct_id} className="rounded-xl p-3 border text-xs flex items-start justify-between gap-2" style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
+                    <div
+                      key={t.nct_id}
+                      className="rounded-md p-3 border text-xs flex items-start justify-between gap-3"
+                      style={{ background: 'var(--bg-page)', borderColor: 'var(--border)' }}
+                    >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 mb-1">
+                        <div className="flex items-center gap-2 mb-1">
                           <button
                             onClick={() => {
                               setShowSaved(false)
                               setDrawerNctId(t.nct_id)
                             }}
-                            className="mono font-semibold text-cyan-300 hover:underline cursor-pointer"
+                            className="mono font-medium text-[#0d5c63] hover:underline cursor-pointer"
                           >
                             {t.nct_id}
                           </button>
                           <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.label}</span>
                         </div>
-                        <div className="text-slate-200 line-clamp-2">{t.title}</div>
+                        <div className="text-[#182026] leading-snug line-clamp-2">{t.title}</div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <a href={t.url} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-cyan-300">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a href={t.url} target="_blank" rel="noreferrer" className="text-[#66727f] hover:text-[#0d5c63]">
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
-                        <button onClick={() => handleToggleSave(t)} className="text-slate-400 hover:text-rose-300 cursor-pointer">
+                        <button onClick={() => handleToggleSave(t)} className="text-[#66727f] hover:text-[#9c2f2f] cursor-pointer">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
