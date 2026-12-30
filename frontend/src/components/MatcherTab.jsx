@@ -88,6 +88,7 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
   const runMatch = async (e, overrides = {}) => {
     e?.preventDefault()
     const nextDeOnly = overrides.de_only ?? deOnly
+    const nextIncludeActive = overrides.include_active_not_recruiting ?? includeActive
     const nextIncludeReview = overrides.include_needs_review ?? includeNeedsReview
     setLoading(true)
     setError('')
@@ -103,7 +104,7 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
         zip_code: zipCode.trim() || '19713',
         max_miles: Number(maxMiles),
         de_only: nextDeOnly,
-        include_active_not_recruiting: includeActive,
+        include_active_not_recruiting: nextIncludeActive,
         include_needs_review: nextIncludeReview,
         limit: 20,
       })
@@ -269,11 +270,29 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[#43505c]">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={deOnly} onChange={(e) => setDeOnly(e.target.checked)} className="accent-[#1f6f4a]" />
+              <input
+                type="checkbox"
+                checked={deOnly}
+                onChange={(e) => {
+                  const next = e.target.checked
+                  setDeOnly(next)
+                  if (result) runMatch(null, { de_only: next })
+                }}
+                className="accent-[#1f6f4a]"
+              />
               Delaware only
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={includeActive} onChange={(e) => setIncludeActive(e.target.checked)} className="accent-[#0d5c63]" />
+              <input
+                type="checkbox"
+                checked={includeActive}
+                onChange={(e) => {
+                  const next = e.target.checked
+                  setIncludeActive(next)
+                  if (result) runMatch(null, { include_active_not_recruiting: next })
+                }}
+                className="accent-[#0d5c63]"
+              />
               Include closed active
             </label>
           </div>
@@ -381,11 +400,21 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
                             <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#f1efe9] text-[#43505c] border border-[#e3e0d8]">
                               {m.trial.phase}
                             </span>
-                            {m.trial.has_de_site && (
-                              <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#eaf4ef] text-[#1f6f4a] border border-[#b9dccb]">
-                                Delaware site
-                              </span>
-                            )}
+                            {m.trial.has_de_site && (() => {
+                              const nearestIsDe = /\bDelaware\b/i.test(m.trial.nearest_site || '')
+                              return nearestIsDe ? (
+                                <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#eaf4ef] text-[#1f6f4a] border border-[#b9dccb]">
+                                  Delaware site
+                                </span>
+                              ) : (
+                                <span
+                                  title="Nearest open site is out of state; this study also lists a Delaware location (check Locations tab for site status)."
+                                  className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#f4f7f5] text-[#466357] border border-[#cddbd3]"
+                                >
+                                  Also in DE
+                                </span>
+                              )
+                            })()}
                             {m.trial.distance_miles !== null && (
                               <span className="mono text-[11.5px] text-[#0d5c63] inline-flex items-center gap-0.5 ml-auto">
                                 <MapPin className="w-3 h-3" /> {m.trial.distance_miles} mi
