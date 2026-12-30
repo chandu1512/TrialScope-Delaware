@@ -363,10 +363,18 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
                             </div>
                           )}
                           {msg.grounding && (
-                            <div className="text-[11px] text-[#66727f] mono">
+                            <div
+                              className="text-[11px] text-[#66727f] mono"
+                              title={msg.grounding.safety_note || ''}
+                            >
                               {msg.grounding.verified_ids.length}/{msg.grounding.cited_ids.length || msg.sources.length} citations matched source records
                               {msg.retrievalMs !== undefined ? ` · ${msg.retrievalMs} ms` : ''}
-                              {msg.grounding.provider === 'extractive_fallback' ? ' · grounded summary mode' : ` · ${msg.grounding.provider}`}
+                              {msg.grounding.provider === 'extractive_fallback'
+                                ? ' · grounded summary mode'
+                                : ` · ${msg.grounding.provider} (${msg.grounding.model})`}
+                              {msg.grounding.provider === 'extractive_fallback' && msg.grounding.safety_note?.includes('Fallback used')
+                                ? ` · ${msg.grounding.safety_note.split('Fallback used ')[1]}`
+                                : ''}
                             </div>
                           )}
                         </div>

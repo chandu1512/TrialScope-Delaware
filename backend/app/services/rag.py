@@ -186,24 +186,51 @@ def _extractive_fallback(question: str, results: list[dict[str, Any]]) -> str:
                 excerpt = excerpt[:260].rsplit(" ", 1)[0] + "..."
             parts.append(f"- **[PMID:{r['source_id']}] {r['title']}** *({meta.get('journal', '')} {meta.get('publication_date', '')})*\n  {excerpt}")
 
-    parts.append(
-        "\n> *Tip: Configure a free `GROQ_API_KEY` or `GEMINI_API_KEY` on the server to enable full conversational synthesis with Llama 3.3 70B / Gemini 2.5 Flash. "
-        "All sources above are live-verified citations from the indexed corpus.*"
-    )
     return "\n\n".join(parts)
 
 
-def _call_groq(messages: list[dict[str, str]]) -> str:
+def _is_followup_query(question: str) -> bool:
+    """Return True only when a short question clearly references the prior turn."""
+    ql = question.strip().lower()
+    words = ql.split()
+    if len(words) > 6:
+        return False
+    # Self-contained topic shifts should NOT inherit the prior question
+    followup_markers = (
+        "it", "they", "them", "those", "these", "that", "one", "ones",
+        "else", "also", "more details", "tell me more", "what about",
+        "how about", "and ", "any others", "other options", "closer",
+    )
+    if ql.startswith(("and ", "what about ", "how about ", "any other")):
+        return True
+    return any(f" {m} " in f" {ql} " for m in followup_markers) and len(words) <= 5
+
+
+def _call_groq(messages: list[dict[str, str]]) -> tuple[str, str]:
     from groq import Groq
 
     client = Groq(api_key=settings.GROQ_API_KEY)
-    resp = client.chat.completions.create(
-        model=settings.GROQ_MODEL,
-        messages=messages,
-        max_tokens=1600,
-        temperature=0.2,
-    )
-    return resp.choices[0].message.content or ""
+    candidates = list(dict.fromkeys([
+        settings.GROQ_MODEL,
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    ]))
+    last_exc: Exception | None = None
+    for model_id in candidates:
+        try:
+            resp = client.chat.completions.create(
+                model=model_id,
+                messages=messages,
+                max_tokens=1600,
+                temperature=0.2,
+            )
+            content = resp.choices[0].message.content or ""
+            if content.strip():
+                return content, model_id
+        except Exception as exc:
+            last_exc = exc
+            print(f"[TrialScope LLM] Groq model '{model_id}' failed ({type(exc).__name__}): {exc}", flush=True)
+    raise last_exc or RuntimeError("All Groq models returned empty content")
 
 
 def _call_gemini(system: str, user_content: str) -> str:
@@ -224,8 +251,9 @@ def _call_gemini(system: str, user_content: str) -> str:
 
 def _generate_answer(
     question: str, context: str, results: list[dict[str, Any]], history: list[dict[str, str]]
-) -> tuple[str, str, str]:
+) -> tuple[str, str, str, str]:
     user_prompt = f"RETRIEVED CONTEXT:\n{context}\n\nUSER QUESTION: {question}"
+    errors: list[str] = []
 
     if settings.GROQ_API_KEY:
         try:
@@ -233,9 +261,12 @@ def _generate_answer(
             for h in history[-4:]:
                 msgs.append({"role": h["role"], "content": h["content"][:800]})
             msgs.append({"role": "user", "content": user_prompt})
-            return _call_groq(msgs), "groq", settings.GROQ_MODEL
-        except Exception:
-            pass
+            text, used_model = _call_groq(msgs)
+            return text, "groq", used_model, ""
+        except Exception as exc:
+            err_type = type(exc).__name__
+            errors.append(f"groq:{err_type}")
+            print(f"[TrialScope LLM] Groq call failed ({err_type}): {exc}", flush=True)
 
     if settings.GEMINI_API_KEY:
         try:
@@ -244,21 +275,24 @@ def _generate_answer(
                 hist_prefix = "CONVERSATION SO FAR:\n" + "\n".join(
                     f"{h['role'].upper()}: {h['content'][:400]}" for h in history[-4:]
                 ) + "\n\n"
-            return _call_gemini(SYSTEM_PROMPT, hist_prefix + user_prompt), "gemini", settings.GEMINI_MODEL
-        except Exception:
-            pass
+            return _call_gemini(SYSTEM_PROMPT, hist_prefix + user_prompt), "gemini", settings.GEMINI_MODEL, ""
+        except Exception as exc:
+            err_type = type(exc).__name__
+            errors.append(f"gemini:{err_type}")
+            print(f"[TrialScope LLM] Gemini call failed ({err_type}): {exc}", flush=True)
 
-    return _extractive_fallback(question, results), "extractive_fallback", "hybrid-rrf-extractive-v2"
+    note = f"Fallback used ({', '.join(errors)})." if errors else "No LLM key configured on server."
+    return _extractive_fallback(question, results), "extractive_fallback", "fts5-grounded-summary", note
 
 
 def answer_question(req: AskRequest) -> AskResponse:
     t0 = time.perf_counter()
 
-    # Light follow-up context augmentation for multi-turn retrieval
+    # Only augment short, clearly elliptical follow-ups (avoids leaking prior topics)
     retrieval_query = req.question
-    if req.history:
+    if req.history and _is_followup_query(req.question):
         last_user = next((m.content for m in reversed(req.history) if m.role == "user"), "")
-        if len(req.question.split()) <= 7 and last_user:
+        if last_user:
             retrieval_query = f"{last_user} {req.question}"
 
     search_out = retriever.search(retrieval_query, top_k=req.top_k, filters=req.filters)
@@ -266,7 +300,7 @@ def answer_question(req: AskRequest) -> AskResponse:
     context, sources, allowed_ids = _build_context_and_sources(results)
 
     hist_dicts = [{"role": m.role, "content": m.content} for m in req.history]
-    answer_text, provider, model = _generate_answer(req.question, context, results, hist_dicts)
+    answer_text, provider, model, llm_note = _generate_answer(req.question, context, results, hist_dicts)
 
     cited, verified, unverified, precision = _verify_citations(answer_text, sources, allowed_ids)
     safety_note = (
@@ -276,6 +310,8 @@ def answer_question(req: AskRequest) -> AskResponse:
     )
     if unverified:
         safety_note += f" Warning: {len(unverified)} unverified ID(s) flagged."
+    if llm_note:
+        safety_note += f" {llm_note}"
 
     # Build rich Trial Summary Cards from retrieved trial results
     trial_ids = [r["source_id"] for r in results if r["source_type"] == "clinical_trial"]

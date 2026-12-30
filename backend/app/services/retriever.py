@@ -71,11 +71,12 @@ SYNONYM_MAP: dict[str, list[str]] = {
 STOPWORDS = {
     "a", "an", "the", "is", "are", "was", "were", "in", "on", "at", "to", "for",
     "of", "with", "and", "or", "by", "from", "about", "what", "which", "who",
-    "where", "when", "how", "can", "could", "should", "would", "do", "does",
+    "where", "when", "how", "why", "can", "could", "should", "would", "do", "does",
     "did", "have", "has", "i", "me", "my", "you", "your", "there", "near",
     "delaware", "de", "tell", "give", "find", "list", "show", "explain", "any",
     "some", "that", "this", "these", "those", "be", "been", "being", "am",
-    "im", "i'm", "currently", "please", "help", "much", "many",
+    "im", "i'm", "currently", "please", "help", "much", "many", "more", "less",
+    "most", "very", "high", "higher", "highest", "so", "than", "reason", "reasons",
 }
 
 NCT_RE = re.compile(r"\bNCT\d{8}\b", re.I)
@@ -122,6 +123,9 @@ def detect_query_intent(query: str) -> dict[str, Any]:
             "rates in delaware", "statistics", "stats", "county", "counties",
             "kent county", "sussex county", "new castle", "hotspot", "screening",
             "rank", "african american", "black ", "hispanic", "how common",
+            "why cancer", "more cancer", "higher", "highest", "so high",
+            "so many", "cancer rate", "cancer burden", "epidemiolog",
+            "why is cancer", "why are cancer", "why does delaware",
         )
     )
     wants_drug = any(
@@ -144,6 +148,9 @@ def detect_query_intent(query: str) -> dict[str, Any]:
             "what is ", "explain ", "research", "study shows", "pubmed",
             "evidence", "outcomes", "survival", "barrier", "enrollment barrier",
             "why do patients", "biomarker testing", "paper", "literature",
+            "why cancer", "why is cancer", "why are cancer", "why does delaware",
+            "cause", "risk factor", "environment", "pollution", "more cancer",
+            "higher", "highest", "disparit",
         )
     )
     wants_trials = any(
@@ -408,6 +415,16 @@ class HybridRetriever:
                 "expanded_query": expanded_query if added_syns else None,
                 "retrieval_time_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
+
+        # Ensure compact curated Delaware epidemiology records aren't drowned out by 24k trial chunks
+        if intent["wants_epi"] and intent["wants_de"]:
+            epi_rows = conn.execute(
+                "SELECT id FROM chunks WHERE source_type = 'de_epidemiology'"
+            ).fetchall()
+            for er in epi_rows:
+                eid = int(er["id"])
+                if allowed is None or eid in allowed:
+                    rrf_scores[eid] = rrf_scores.get(eid, 0.012)
 
         top_candidates = sorted(rrf_scores.items(), key=lambda x: -x[1])[:120]
         c_ids = [rid for rid, _ in top_candidates]
