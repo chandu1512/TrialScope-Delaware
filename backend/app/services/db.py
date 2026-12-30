@@ -40,18 +40,29 @@ def _row_to_trial_card(
     if sites:
         enriched = []
         for s in sites:
-            label = f"{s['facility'] or 'Clinical Site'} — {s['city']}, {s['state']}"
+            fac = (s["facility"] or "Clinical Site").strip()
+            is_generic = fac.lower() in ("research site", "clinical site", "study site", "")
+            s_status = (s["status"] or "").upper()
+            label = f"{fac} — {s['city']}, {s['state']}"
+            if s_status and s_status != "RECRUITING":
+                nice_st = s_status.replace("_", " ").title()
+                label += f" ({nice_st})"
             dist = None
             if origin and s["lat"] is not None and s["lon"] is not None:
                 dist = haversine_miles(origin, (s["lat"], s["lon"]))
             is_de = (s["state"] or "").lower() == "delaware"
-            is_rec = (s["status"] or "").upper() == "RECRUITING"
-            enriched.append((
-                0 if (is_de and is_rec) else (1 if is_de else (2 if is_rec else 3)),
-                dist if dist is not None else 9999.0,
-                label,
-                dist,
-            ))
+            is_rec = s_status == "RECRUITING"
+            # Prioritize open recruiting DE sites first, then open named nearby sites, then DE not-yet-recruiting
+            tier = (
+                0 if (is_de and is_rec and not is_generic)
+                else 1 if (is_de and is_rec)
+                else 2 if (is_rec and not is_generic)
+                else 3 if is_rec
+                else 4 if (is_de and not is_generic)
+                else 5 if is_de
+                else 6
+            )
+            enriched.append((tier, dist if dist is not None else 9999.0, label, dist))
         enriched.sort(key=lambda x: (x[0], x[1]))
         nearest_site = enriched[0][2]
         if enriched[0][3] is not None:

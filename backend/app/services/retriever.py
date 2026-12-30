@@ -274,9 +274,19 @@ def detect_query_intent(query: str) -> dict[str, Any]:
         for w in ("recruiting", "enrolling", "open trial", "currently open", "available", "near ", "qualify", "eligible")
     )
     cancer_types = detect_cancer_types(query)
+    asks_where_to_go = bool(re.search(r"\bclinics?\b", ql)) or any(
+        w in ql
+        for w in (
+            "where to go", "where i have to go", "where should i go",
+            "where do i go", "where to get treatment", "where do i get treatment",
+            "where i have to get", "where can i go", "where can i get treated",
+            "which hospital", "which hospitals",
+        )
+    )
     return {
         "wants_epi": wants_epi,
         "wants_centers": wants_centers,
+        "asks_where_to_go": asks_where_to_go,
         "wants_drug": wants_drug,
         "wants_research": wants_research,
         "wants_trials": wants_trials or (not wants_epi and not wants_drug and not wants_research),
@@ -557,6 +567,14 @@ class HybridRetriever:
                 eid = int(er["id"])
                 if allowed is None or eid in allowed:
                     rrf_scores[eid] = rrf_scores.get(eid, 0.012)
+        if intent.get("asks_where_to_go"):
+            dc_row = conn.execute(
+                "SELECT id FROM chunks WHERE source_id = 'DE-CENTERS' LIMIT 1"
+            ).fetchone()
+            if dc_row:
+                did = int(dc_row["id"])
+                if allowed is None or did in allowed:
+                    rrf_scores[did] = max(rrf_scores.get(did, 0.0), 0.04)
 
         top_candidates = sorted(rrf_scores.items(), key=lambda x: -x[1])[:120]
         c_ids = [rid for rid, _ in top_candidates]
@@ -575,7 +593,9 @@ class HybridRetriever:
 
             # Boost matching source types to user intent
             ql = query.lower()
-            if intent["wants_epi"] and st == "de_epidemiology":
+            if intent.get("asks_where_to_go") and st == "de_epidemiology" and r["source_id"] == "DE-CENTERS":
+                score *= 2.8
+            elif intent["wants_epi"] and st == "de_epidemiology":
                 score *= 2.45 if intent["wants_de"] else 1.85
                 sid = r["source_id"] or ""
                 if intent.get("wants_centers") and sid == "DE-CENTERS":
