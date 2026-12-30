@@ -615,7 +615,7 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
                           {msg.sources?.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[11.5px] text-[#66727f] mr-1">Cited sources:</span>
-                              {msg.sources.slice(0, 8).map((s, idx) => (
+                              {msg.sources.map((s, idx) => (
                                 <SourceLink key={idx} source={s} onOpenTrial={onOpenTrial} />
                               ))}
                             </div>

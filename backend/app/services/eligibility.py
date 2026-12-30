@@ -88,9 +88,10 @@ PRIOR_TX_REQUIRED_RE = re.compile(
     re.I,
 )
 NON_TX_STUDY_RE = re.compile(
-    r"\b(?:biobank|tissue\s+(?:and\s+blood\s+)?samples?|case[- ]control|observational\s+(?:study|case)|surveillance\s+markers|liquid\s+biopsy|molecular\s+residual\s+disease\s+detection|collects\s+(?:multiple\s+)?(?:tissue|blood)|cross[- ]sectional\s+study)\b",
+    r"\b(?:biobank|tissue\s+(?:and\s+blood\s+)?samples?|biospecimen\s+collection|case[- ]control|observational\s+(?:study|case)|surveillance\s+markers|liquid\s+biopsy|molecular\s+residual\s+disease\s+detection|collects\s+(?:multiple\s+)?(?:tissue|blood)|cross[- ]sectional\s+study|cognitive\s+(?:function|training)|breast\s+cancer\s+screening|\bcesm\b|\bbpet\b|\bpet-dbt\b|gammapod\s+registry|cannabis/cannabinoid\s+use)\b",
     re.I,
 )
+DCIS_ONLY_RE = re.compile(r"\bdcis\b|ductal carcinoma in situ", re.I)
 EARLY_TITLE_RE = re.compile(
     r"\bearly[- ]stage\b|\bearly\b|\bstage\s*(?:i|ii|iii|1|2|3)\b|\bneoadjuvant\b|\badjuvant\b|\bnon[- ]metastatic\b|\bresectable\b|\boperative\b|\blocalized\b|\bdcis\b",
     re.I,
@@ -172,10 +173,12 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
     cancer_q = profile.cancer_type.strip().lower()
     primary_rx = CANCER_PRIMARY_RE.get(cancer_q, re.compile(re.escape(cancer_q), re.I))
 
+    de_sql = "AND has_de_site = 1" if profile.de_only else ""
     rows = conn.execute(
         f"""
         SELECT * FROM trials
         WHERE status IN ({ph})
+          {de_sql}
           AND (lower(cancer_categories) LIKE ? OR lower(conditions) LIKE ? OR lower(title) LIKE ?)
         """,
         (*allowed_statuses, f"%{cancer_q}%", f"%{cancer_q}%", f"%{cancer_q}%"),
@@ -204,7 +207,6 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
     screened = 0
 
     for r in rows:
-        screened += 1
         nid = r["nct_id"]
         title = r["title"] or ""
         conds = json.loads(r["conditions"] or "[]")
@@ -217,6 +219,8 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
         if is_ped and not profile.include_pediatric and (profile.age is None or profile.age >= 21):
             continue
 
+        screened += 1
+
         # Hard Filter #1: Primary cancer type MUST match title or conditions
         primary_cancer_match = bool(primary_rx.search(primary_blob))
         is_basket = bool(BASKET_TITLE_RE.search(primary_blob)) and not primary_cancer_match
@@ -225,6 +229,10 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
 
         # Nearest active site distance calculation (never point a patient to a terminated/withdrawn/completed site)
         sites = site_map.get(nid, [])
+        if profile.de_only:
+            sites = [s for s in sites if (s["state"] or "").lower() == "delaware"]
+            if not sites:
+                continue
         closed_site_statuses = {"TERMINATED", "WITHDRAWN", "COMPLETED", "SUSPENDED", "NO_LONGER_AVAILABLE"}
         open_sites = [s for s in sites if (s["status"] or "").upper() not in closed_site_statuses]
         candidate_sites = open_sites if open_sites else []
@@ -355,8 +363,19 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                 CriterionCheck(
                     criterion="Study type",
                     status="warn",
-                    detail="Observational, biobank, or monitoring study — not a drug treatment trial",
+                    detail="Observational, biobank, imaging, or monitoring study — not a drug treatment trial",
                     evidence=_extract_snippet(non_tx_blob, NON_TX_STUDY_RE),
+                )
+            )
+        elif DCIS_ONLY_RE.search(title) and stage_token and any(s in stage_token for s in ("ii", "iii", "iv", "2", "3", "4")):
+            score_cap = min(score_cap, 44)
+            hard_mismatch = True
+            checks.append(
+                CriterionCheck(
+                    criterion="Stage",
+                    status="warn",
+                    detail="Trial focuses on DCIS (Stage 0 non-invasive), not invasive disease",
+                    evidence=_extract_snippet(title, DCIS_ONLY_RE),
                 )
             )
 
@@ -607,10 +626,15 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
         )
     )
 
+    actionable = [m for m in results if m.overall_fit != "needs_review"]
+    review_only = [m for m in results if m.overall_fit == "needs_review"]
+    displayed = results if profile.include_needs_review else actionable
+
     return MatchResponse(
         profile_summary=profile.model_dump(),
         total_candidates_screened=screened,
-        matches=results[: profile.limit],
+        hidden_review_count=0 if profile.include_needs_review else len(review_only),
+        matches=displayed[: profile.limit],
         disclaimer=(
             "Pre-screening checks protocol titles, metadata, and inclusion/exclusion text — it is NOT a clinical "
             "eligibility decision. Confirm every criterion with your oncology team or study coordinator."

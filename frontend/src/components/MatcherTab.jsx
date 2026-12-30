@@ -59,6 +59,7 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
   const [maxMiles, setMaxMiles] = useState(60)
   const [deOnly, setDeOnly] = useState(false)
   const [includeActive, setIncludeActive] = useState(false)
+  const [includeNeedsReview, setIncludeNeedsReview] = useState(false)
 
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
@@ -76,6 +77,7 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
     setMaxMiles(60)
     setDeOnly(false)
     setIncludeActive(false)
+    setIncludeNeedsReview(false)
     setResult(null)
   }
 
@@ -83,8 +85,10 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val])
   }
 
-  const runMatch = async (e) => {
+  const runMatch = async (e, overrides = {}) => {
     e?.preventDefault()
+    const nextDeOnly = overrides.de_only ?? deOnly
+    const nextIncludeReview = overrides.include_needs_review ?? includeNeedsReview
     setLoading(true)
     setError('')
     try {
@@ -98,8 +102,9 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
         prior_treatments: priorTx,
         zip_code: zipCode.trim() || '19713',
         max_miles: Number(maxMiles),
-        de_only: deOnly,
+        de_only: nextDeOnly,
         include_active_not_recruiting: includeActive,
+        include_needs_review: nextIncludeReview,
         limit: 20,
       })
       setResult(res)
@@ -310,20 +315,51 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-editorial text-2xl font-semibold text-[#182026]">
-                    {result.matches.length} possible matches
+                    {result.matches.length} matching trial{result.matches.length === 1 ? '' : 's'}
                   </h2>
                   <p className="text-[12px] text-[#66727f]">
-                    Reviewed {result.total_candidates_screened} active studies matching {cancerType.toLowerCase()} cancer
+                    Reviewed {result.total_candidates_screened}{' '}
+                    {result.profile_summary?.de_only ? 'Delaware' : 'corridor'} studies matching{' '}
+                    {(result.profile_summary?.cancer_type || cancerType).toLowerCase()} cancer
+                    {result.hidden_review_count > 0 && (
+                      <>
+                        {' · '}
+                        <span>{result.hidden_review_count} mismatched/non-treatment hidden</span>
+                      </>
+                    )}
                   </p>
                 </div>
-                <button
-                  onClick={() => window.print()}
-                  className="no-print inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-1.5 rounded-md border bg-white hover:bg-[#f1efe9] text-[#182026] cursor-pointer"
-                  style={{ borderColor: 'var(--border-strong)' }}
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#0d5c63]" /> Print visit sheet
-                </button>
+                <div className="flex items-center gap-2 no-print">
+                  {(result.hidden_review_count > 0 || includeNeedsReview) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !includeNeedsReview
+                        setIncludeNeedsReview(next)
+                        runMatch(null, { include_needs_review: next })
+                      }}
+                      className="text-[12px] font-medium px-2.5 py-1.5 rounded-md border bg-white hover:bg-[#f1efe9] text-[#5a6672] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      {includeNeedsReview ? 'Hide review items' : `Show ${result.hidden_review_count} review`}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-1.5 rounded-md border bg-white hover:bg-[#f1efe9] text-[#182026] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#0d5c63]" /> Print visit sheet
+                  </button>
+                </div>
               </div>
+
+              {result.matches.length === 0 && (
+                <div className="rounded-lg border border-dashed p-8 text-center text-[13px] text-[#5a6672]" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-subtle)' }}>
+                  No strong or possible matches met these criteria within {maxMiles} miles.
+                  Try expanding distance, unchecking Delaware only, or reviewing hidden items.
+                </div>
+              )}
 
               <div className="space-y-3">
                 {result.matches.map((m) => {

@@ -580,13 +580,13 @@ def answer_question(req: AskRequest) -> AskResponse:
         aligned_sources = [source_by_canon[cid] for cid in verified_canon_order if cid in source_by_canon]
         cited_ncts = [cid for cid in verified_canon_order if cid.startswith("NCT")]
         if cited_ncts:
-            trial_cards = [TrialSummaryCard(**card_map[nid]) for nid in cited_ncts[:6] if nid in card_map]
+            trial_cards = [TrialSummaryCard(**card_map[nid]) for nid in cited_ncts if nid in card_map]
         else:
             # Answer cited only non-trial sources (e.g. FDA or DE epi) -> keep right rail clean
             trial_cards = []
     else:
         aligned_sources = sources
-        trial_cards = [TrialSummaryCard(**c) for c in raw_retrieved_cards[:6]]
+        trial_cards = [TrialSummaryCard(**c) for c in raw_retrieved_cards]
 
     return AskResponse(
         answer=answer_text,

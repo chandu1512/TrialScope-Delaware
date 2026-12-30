@@ -102,6 +102,7 @@ class PatientProfile(BaseModel):
     include_active_not_recruiting: bool = False
     include_pediatric: bool = False
     de_only: bool = False
+    include_needs_review: bool = False
     limit: int = Field(default=20, ge=1, le=50)
 
 
@@ -123,5 +124,6 @@ class MatchedTrial(BaseModel):
 class MatchResponse(BaseModel):
     profile_summary: dict[str, Any]
     total_candidates_screened: int
+    hidden_review_count: int = 0
     matches: list[MatchedTrial]
     disclaimer: str

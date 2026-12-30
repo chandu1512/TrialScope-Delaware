@@ -117,8 +117,8 @@ def test_drugs_and_epidemiology():
 
 
 def test_eligibility_hard_guards_tnbc_stage_ii():
-    """Stage II TNBC must not score metastatic, HER2+, ER+, or solid-tumor basket trials >= 50."""
-    payload = {
+    """Stage II TNBC hides needs_review tail by default, caps forbidden trials <50, and fixes DE-only count & sites."""
+    base = {
         "cancer_type": "Breast",
         "stage": "Stage II",
         "biomarkers": ["TNBC"],
@@ -129,25 +129,38 @@ def test_eligibility_hard_guards_tnbc_stage_ii():
         "max_miles": 60,
         "limit": 50,
     }
-    r = client.post("/api/match", json=payload)
+    # Default: only strong/possible matches returned, weak review tail hidden
+    r_def = client.post("/api/match", json=base)
+    assert r_def.status_code == 200
+    d_def = r_def.json()
+    assert d_def["hidden_review_count"] > 0
+    assert all(m["overall_fit"] != "needs_review" for m in d_def["matches"])
+    assert d_def["matches"][0]["trial"]["nct_id"] == "NCT05929768"
+    assert d_def["matches"][0]["overall_fit"] == "strong_match"
+    assert "Leukemia" not in d_def["matches"][0]["trial"]["cancer_categories"]
+
+    # With include_needs_review=True: verify every forbidden trial stays < 50
+    r = client.post("/api/match", json={**base, "include_needs_review": True})
     assert r.status_code == 200
-    matches = r.json()["matches"]
-    assert len(matches) > 0
     forbidden_high = {
         "NCT04468061", "NCT06876714", "NCT05879926", "NCT05720117",  # metastatic / HER2+ / ER+ / solid basket
         "NCT05812807", "NCT05633654", "NCT06393374", "NCT04434040",  # pCR / residual disease after chemo
         "NCT06841354", "NCT03971409", "NCT04314401",                 # metastatic / biobank
     }
-    for m in matches:
+    for m in r.json()["matches"]:
         nid = m["trial"]["nct_id"]
         if nid in forbidden_high:
             assert m["match_score"] < 50, f"{nid} should be capped <50, got {m['match_score']}"
             assert m["overall_fit"] == "needs_review"
-    # Top match should be the genuine untreated early-stage TNBC trial in DE (NCT05929768)
-    assert matches[0]["trial"]["nct_id"] == "NCT05929768"
-    assert matches[0]["overall_fit"] == "strong_match"
-    # No bogus Leukemia tag on top breast cancer matches
-    assert "Leukemia" not in matches[0]["trial"]["cancer_categories"]
+
+    # Delaware-only: smaller screened count AND every nearest_site is in Delaware (never Paoli, PA)
+    r_de = client.post("/api/match", json={**base, "de_only": True, "include_needs_review": True})
+    assert r_de.status_code == 200
+    d_de = r_de.json()
+    assert d_de["total_candidates_screened"] < d_def["total_candidates_screened"]
+    for m in d_de["matches"]:
+        ns = m["trial"]["nearest_site"] or ""
+        assert "Delaware" in ns, f"DE-only card showed non-DE site: {ns}"
 
 
 def test_voice_lung_query_and_followup_carryover():
