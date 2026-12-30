@@ -117,6 +117,51 @@ def detect_cancer_types(query: str) -> list[str]:
     return hits
 
 
+BIOMARKER_QUERY_MAP: dict[str, list[str]] = {
+    "TNBC": ["tnbc", "triple negative", "triple-negative"],
+    "HER2+": ["her2", "her-2"],
+    "HR+/ER+": ["er+", "er-positive", "hr+", "hormone receptor"],
+    "BRCA1/2": ["brca", "brca1", "brca2"],
+    "EGFR": ["egfr"],
+    "KRAS": ["kras", "g12c"],
+    "ALK": ["alk"],
+    "ROS1": ["ros1"],
+    "BRAF": ["braf"],
+    "PD-L1/PD-1": ["pd-l1", "pd-1", "pdl1", "pd1"],
+    "MSI-H/dMMR": ["msi-h", "dmmr", "mismatch repair"],
+}
+
+_COST_QUERY_RE = re.compile(
+    r"\b(no money|any money|money|free|cost|costs|afford|price|pay|paying|insurance|financial|charge|expense|broke|uninsured)\b",
+    re.I,
+)
+
+
+def extract_clinical_entities(query: str) -> dict[str, Any]:
+    """Extract structured clinical entities before retrieval (cancer type, stage, biomarkers, cost intent)."""
+    ql = query.lower()
+    cancer_types = detect_cancer_types(query)
+    biomarkers = [
+        bm for bm, phrases in BIOMARKER_QUERY_MAP.items()
+        if any(re.search(rf"\b{re.escape(p)}\b", ql) for p in phrases)
+    ]
+    stage = None
+    if re.search(r"\b(stage\s*iv|stage\s*4|fourth stage|metastatic)\b", ql):
+        stage = "stage iv"
+    elif re.search(r"\b(stage\s*iii|stage\s*3|third stage)\b", ql):
+        stage = "stage iii"
+    elif re.search(r"\b(stage\s*ii|stage\s*2|second stage)\b", ql):
+        stage = "stage ii"
+    elif re.search(r"\b(stage\s*i\b|stage\s*1\b|first stage)\b", ql):
+        stage = "stage i"
+    return {
+        "cancer_types": cancer_types,
+        "biomarkers": biomarkers,
+        "stage": stage,
+        "wants_cost": bool(_COST_QUERY_RE.search(ql)),
+    }
+
+
 NCT_RE = re.compile(r"\bNCT\d{8}\b", re.I)
 
 
@@ -381,7 +426,9 @@ class HybridRetriever:
         conn = get_conn()
 
         expanded_query, added_syns = expand_query(query)
+        entities = extract_clinical_entities(query)
         intent = detect_query_intent(query)
+        intent["entities"] = entities
         allowed = self._allowed_rowids(conn, filters)
 
         rrf_scores: dict[int, float] = {}
@@ -396,7 +443,38 @@ class HybridRetriever:
             ).fetchall():
                 rrf_scores[int(r["id"])] = rrf_scores.get(int(r["id"]), 0.0) + 0.25
 
-        # 1. SQLite FTS5 BM25 search
+        # 1a. Focused pre-search FTS5 pass on extracted cancer/biomarker terms (prevents noisy voice filler from drowning hits)
+        is_long_conversational = len(query.split()) > 10
+        if entities["cancer_types"] and intent["wants_trials"] and not intent["nct_ids"] and not intent["wants_drug"] and not intent["wants_epi"] and is_long_conversational:
+            entity_terms = []
+            for ct in entities["cancer_types"]:
+                entity_terms.extend(p for p in CANCER_QUERY_MAP.get(ct, [ct.lower()]) if " " not in p and "-" not in p)
+            if entity_terms:
+                ent_expr = " OR ".join(f'"{t}"' for t in list(dict.fromkeys(entity_terms))[:8])
+                if entities["stage"] and entities["stage"] in ("stage i", "stage ii", "stage iii"):
+                    ent_expr = f'({ent_expr}) AND ("{entities["stage"]}" OR "early" OR "resectable" OR "stage")'
+                try:
+                    ent_rows = conn.execute(
+                        """
+                        SELECT rowid, bm25(chunks_fts, 4.0, 1.0, 5.0, 2.5, 2.5) AS rank
+                        FROM chunks_fts
+                        WHERE chunks_fts MATCH ?
+                        ORDER BY rank
+                        LIMIT 80
+                        """,
+                        (ent_expr,),
+                    ).fetchall()
+                    pos = 0
+                    for r in ent_rows:
+                        rid = int(r[0])
+                        if allowed is not None and rid not in allowed:
+                            continue
+                        pos += 1
+                        rrf_scores[rid] = rrf_scores.get(rid, 0.0) + 0.85 / (K_RRF + pos)
+                except sqlite3.OperationalError:
+                    pass
+
+        # 1b. SQLite FTS5 BM25 search
         toks = _tokenize_for_fts(expanded_query)
         if toks:
             # Escape each token cleanly for FTS5 OR query

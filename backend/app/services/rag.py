@@ -53,8 +53,10 @@ GROUNDING RULES:
 # Phrases that could indicate ungrounded "free trial" claims (excluding survival terms)
 _UNGROUNDED_COST_CLAIM_RE = re.compile(
     r"([^.\n]*\b(?:at no charge|no charge to|provided free|free of charge|at no cost|"
-    r"no cost to participants?|treatment and study visits are provided at no charge|"
-    r"treatment is free|study visits are free|completely free)\b[^.\n]*\.?)",
+    r"no cost to participants?|zero cost|no out[- ]of[- ]pocket(?:\s+cost)?|"
+    r"treatment and study visits are provided at no charge|treatment is free|"
+    r"study visits are free|completely free|free treatment|covered by the trial|"
+    r"patients? do not pay|won't have to pay|will not have to pay)\b[^.\n]*\.?)",
     re.I,
 )
 _CONTEXT_COST_CONFIRM_RE = re.compile(
@@ -433,8 +435,35 @@ def answer_question(req: AskRequest) -> AskResponse:
             retrieval_ms = round((time.perf_counter() - t_r) * 1000, 1)
             expanded_query = f"Follow-up on {', '.join(prior_ncts[:6])}"
         else:
-            last_user = next((m.content for m in reversed(req.history) if m.role == "user"), "")
-            if last_user:
+            from app.services.retriever import extract_clinical_entities
+
+            # Walk back across recent user turns so Turn 3 never drops Turn 1's cancer type or stage
+            prior_cancer_terms: list[str] = []
+            prior_stage: Optional[str] = None
+            prior_biomarkers: list[str] = []
+            last_user = ""
+            for m in reversed(req.history):
+                if m.role != "user":
+                    continue
+                if not last_user:
+                    last_user = m.content
+                ent = extract_clinical_entities(m.content)
+                if ent["cancer_types"] and not prior_cancer_terms:
+                    prior_cancer_terms = ent["cancer_types"]
+                if ent["stage"] and not prior_stage:
+                    prior_stage = ent["stage"]
+                if ent["biomarkers"] and not prior_biomarkers:
+                    prior_biomarkers = ent["biomarkers"]
+            carry_parts = []
+            if prior_cancer_terms:
+                carry_parts.append(" ".join(f"{c.lower()} cancer" for c in prior_cancer_terms))
+            if prior_biomarkers:
+                carry_parts.append(" ".join(prior_biomarkers))
+            if prior_stage:
+                carry_parts.append(prior_stage)
+            if carry_parts:
+                retrieval_query = f"{' '.join(carry_parts)} {req.question}"
+            elif last_user:
                 retrieval_query = f"{last_user} {req.question}"
 
     if not results:
@@ -457,6 +486,20 @@ def answer_question(req: AskRequest) -> AskResponse:
     )
     answer_text = re.sub(r"\s*<br\s*/?>\s*", " · ", answer_text, flags=re.I).strip()
     answer_text, cost_sanitized = _sanitize_cost_claims(answer_text, context)
+
+    # Proactive factual cost caveat if patient asked about cost/no money and record lacks billing details
+    from app.services.retriever import extract_clinical_entities as _extract_ent
+    if (
+        _extract_ent(req.question)["wants_cost"]
+        and not _CONTEXT_COST_CONFIRM_RE.search(context)
+        and "coordinator" not in answer_text.lower()
+        and "cost note:" not in answer_text.lower()
+    ):
+        answer_text = (
+            answer_text
+            + "\n\n*Cost note:* These trial records do not confirm whether treatment or visits are free "
+            "or covered. Ask the site's study coordinator about sponsor-supplied drugs and financial assistance."
+        )
 
     cited, verified, unverified, precision = _verify_citations(
         answer_text, sources, allowed_ids, alias_to_canonical=alias_to_canonical
