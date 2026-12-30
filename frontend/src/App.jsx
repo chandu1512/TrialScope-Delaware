@@ -17,6 +17,7 @@ const TABS = [
 export default function App() {
   const [activeTab, setActiveTab] = useState('navigator')
   const [stats, setStats] = useState(null)
+  const [evals, setEvals] = useState(null)
   const [apiOnline, setApiOnline] = useState(null)
   const [drawerNctId, setDrawerNctId] = useState(null)
   const [showSaved, setShowSaved] = useState(false)
@@ -36,6 +37,10 @@ export default function App() {
         setApiOnline(true)
       })
       .catch(() => setApiOnline(false))
+    api
+      .evals()
+      .then(setEvals)
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -148,7 +153,9 @@ export default function App() {
         <div className={activeTab === 'navigator' ? 'h-full' : 'hidden'}>
           <NavigatorTab
             stats={stats}
+            evals={evals}
             onOpenTrial={setDrawerNctId}
+            onNavigateTab={setActiveTab}
             savedIds={savedIds}
             onToggleSave={handleToggleSave}
           />

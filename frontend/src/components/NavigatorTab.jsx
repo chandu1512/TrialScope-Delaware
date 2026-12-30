@@ -136,7 +136,7 @@ function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
   )
 }
 
-export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSave }) {
+export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab, savedIds, onToggleSave }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -459,7 +459,7 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
               <h1 className="font-editorial text-[28px] sm:text-[32px] font-semibold tracking-tight text-[#182026] leading-[1.15] mb-2">
                 Find clinical trials you can actually read and bring to your doctor.
               </h1>
-              <p className="text-[13.5px] text-[#43505c] leading-relaxed mb-4">
+              <p className="text-[13.5px] text-[#43505c] leading-relaxed mb-3.5">
                 Search across{' '}
                 <span className="font-semibold text-[#182026]">
                   {stats?.totals?.trials?.toLocaleString() || '10,980'} clinical studies
@@ -469,8 +469,104 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
                 {stats?.totals?.fda_drugs || 20} FDA drug safety profiles, and county-level NCI/CDC cancer data. Every answer links directly to its source.
               </p>
 
+              {/* Verified benchmark strip (synced directly from /api/evals) */}
+              {(() => {
+                const m = evals?.metrics
+                const total = evals?.total_cases || 30
+                const hit5 = evals?.cases ? evals.cases.filter((c) => c.hit_at_5).length : null
+                const recallPct = m ? `${(m.recall_at_5 * 100).toFixed(1).replace(/\.0$/, '')}%` : '—'
+                const citePct = m ? `${Math.round(m.citation_precision * 100)}%` : '—'
+                return (
+                  <div
+                    className="grid grid-cols-2 sm:grid-cols-4 rounded-lg border bg-white divide-y sm:divide-y-0 sm:divide-x mb-3.5 overflow-hidden"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    <div className="px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                      <div className="text-[10.5px] text-[#66727f]">Recall@5</div>
+                      <div className="mono text-[16px] font-semibold text-[#1f6f4a] leading-tight">
+                        {recallPct}
+                      </div>
+                      {hit5 !== null && (
+                        <div className="text-[10.5px] text-[#5a6672] mt-0.5">
+                          {hit5} of {total} top 5
+                        </div>
+                      )}
+                    </div>
+                    <div className="px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                      <div className="text-[10.5px] text-[#66727f]">MRR</div>
+                      <div className="mono text-[16px] font-semibold text-[#182026] leading-tight">
+                        {m ? m.mrr.toFixed(3) : '—'}
+                      </div>
+                      <div className="text-[10.5px] text-[#5a6672] mt-0.5">mean reciprocal rank</div>
+                    </div>
+                    <div className="px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                      <div className="text-[10.5px] text-[#66727f]">Citation check</div>
+                      <div className="mono text-[16px] font-semibold text-[#0d5c63] leading-tight">
+                        {citePct}
+                      </div>
+                      <div className="text-[10.5px] text-[#5a6672] mt-0.5">verified inline</div>
+                    </div>
+                    <div className="px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                      <div className="text-[10.5px] text-[#66727f]">Median search</div>
+                      <div className="mono text-[16px] font-semibold text-[#182026] leading-tight">
+                        {m ? `${m.latency_p50_ms} ms` : '—'}
+                      </div>
+                      <div className="text-[10.5px] text-[#5a6672] mt-0.5">
+                        {m ? `p95 ${m.latency_p95_ms} ms` : 'retrieval latency'}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+
+              {/* Direct entry points to Matcher, Citation Checker & Eval Benchmark */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('matcher')}
+                  className="text-left rounded-lg border bg-white px-3 py-2.5 transition hover:border-[#0d5c63] cursor-pointer group"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <div className="text-[12px] font-semibold text-[#182026] group-hover:text-[#0d5c63] flex items-center justify-between">
+                    <span>Eligibility matcher</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#8c96a0] group-hover:text-[#0d5c63]" />
+                  </div>
+                  <p className="text-[11.5px] text-[#5a6672] leading-snug mt-0.5">
+                    7-criterion screening by age, markers, stage & ZIP radius.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('evals')}
+                  className="text-left rounded-lg border bg-white px-3 py-2.5 transition hover:border-[#0d5c63] cursor-pointer group"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <div className="text-[12px] font-semibold text-[#182026] group-hover:text-[#0d5c63] flex items-center justify-between">
+                    <span>Citation checker</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#8c96a0] group-hover:text-[#0d5c63]" />
+                  </div>
+                  <p className="text-[11.5px] text-[#5a6672] leading-snug mt-0.5">
+                    Verifies every NCT, PMID, FDA & DE-SCP ID against sources.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('evals')}
+                  className="text-left rounded-lg border bg-white px-3 py-2.5 transition hover:border-[#0d5c63] cursor-pointer group"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <div className="text-[12px] font-semibold text-[#182026] group-hover:text-[#0d5c63] flex items-center justify-between">
+                    <span>30-case eval suite</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#8c96a0] group-hover:text-[#0d5c63]" />
+                  </div>
+                  <p className="text-[11.5px] text-[#5a6672] leading-snug mt-0.5">
+                    Inspectable Recall@5, MRR & latency run in CI.
+                  </p>
+                </button>
+              </div>
+
               <div className="border-t pt-3" style={{ borderColor: 'var(--border)' }}>
-                <p className="text-[11.5px] font-medium text-[#66727f] mb-2">Common questions</p>
+                <p className="text-[11.5px] font-medium text-[#66727f] mb-1.5">Common questions</p>
                 <div className="divide-y rounded-lg border bg-white" style={{ borderColor: 'var(--border)' }}>
                   {EXAMPLE_QUESTIONS.map((q, i) => (
                     <button
