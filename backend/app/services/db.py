@@ -36,23 +36,33 @@ def _row_to_trial_card(
 ) -> dict[str, Any]:
     nearest_site = None
     distance_miles = None
+    top_sites: list[str] = []
     if sites:
-        best_dist = None
+        enriched = []
         for s in sites:
             label = f"{s['facility'] or 'Clinical Site'} — {s['city']}, {s['state']}"
+            dist = None
             if origin and s["lat"] is not None and s["lon"] is not None:
-                d = haversine_miles(origin, (s["lat"], s["lon"]))
-                if best_dist is None or d < best_dist:
-                    best_dist = d
-                    nearest_site = label
-                    distance_miles = round(d, 1)
-            elif nearest_site is None:
-                # Prefer DE site as default label
-                if (s["state"] or "").lower() == "delaware":
-                    nearest_site = label
-        if nearest_site is None:
-            s0 = sites[0]
-            nearest_site = f"{s0['facility'] or 'Clinical Site'} — {s0['city']}, {s0['state']}"
+                dist = haversine_miles(origin, (s["lat"], s["lon"]))
+            is_de = (s["state"] or "").lower() == "delaware"
+            is_rec = (s["status"] or "").upper() == "RECRUITING"
+            enriched.append((
+                0 if (is_de and is_rec) else (1 if is_de else (2 if is_rec else 3)),
+                dist if dist is not None else 9999.0,
+                label,
+                dist,
+            ))
+        enriched.sort(key=lambda x: (x[0], x[1]))
+        nearest_site = enriched[0][2]
+        if enriched[0][3] is not None:
+            distance_miles = round(enriched[0][3], 1)
+        seen_lbl: set[str] = set()
+        for _, _, lbl, _ in enriched:
+            if lbl not in seen_lbl:
+                seen_lbl.add(lbl)
+                top_sites.append(lbl)
+            if len(top_sites) >= 3:
+                break
 
     return {
         "nct_id": row["nct_id"],
@@ -65,6 +75,7 @@ def _row_to_trial_card(
         "de_counties": json.loads(row["de_counties"] or "[]"),
         "states": json.loads(row["states"] or "[]"),
         "nearest_site": nearest_site,
+        "top_sites": top_sites,
         "distance_miles": distance_miles,
         "sponsor": row["sponsor"] or "",
         "enrollment": row["enrollment"] or 0,

@@ -1,58 +1,58 @@
 {
-  "run_at": "2026-12-30T01:28:01.277950+00:00",
+  "run_at": "2026-12-30T02:01:19.184093+00:00",
   "total_cases": 30,
   "engine": "SQLite FTS5 BM25 + Oncology Synonym Expansion + Clinical Metadata Rerank",
   "metrics": {
     "recall_at_5": 1.0,
     "recall_at_10": 1.0,
-    "mrr": 0.967,
-    "ndcg_at_5": 0.977,
+    "mrr": 0.961,
+    "ndcg_at_5": 0.945,
     "citation_precision": 1.0,
-    "latency_p50_ms": 30.5,
-    "latency_p95_ms": 49.1
+    "latency_p50_ms": 22.5,
+    "latency_p95_ms": 36.3
   },
   "by_category": [
     {
       "category": "DE Trials",
       "cases": 8,
       "recall_at_5": 1.0,
-      "mrr": 0.875,
-      "avg_latency_ms": 32.2
+      "mrr": 1.0,
+      "avg_latency_ms": 20.8
     },
     {
       "category": "Biomarkers",
       "cases": 6,
       "recall_at_5": 1.0,
       "mrr": 1.0,
-      "avg_latency_ms": 30.5
+      "avg_latency_ms": 22.9
     },
     {
       "category": "FDA Safety",
       "cases": 6,
       "recall_at_5": 1.0,
-      "mrr": 1.0,
-      "avg_latency_ms": 21.6
+      "mrr": 0.889,
+      "avg_latency_ms": 16.4
     },
     {
       "category": "DE Epidemiology",
       "cases": 5,
       "recall_at_5": 1.0,
       "mrr": 1.0,
-      "avg_latency_ms": 44.0
+      "avg_latency_ms": 35.0
     },
     {
       "category": "PubMed Research",
       "cases": 4,
       "recall_at_5": 1.0,
-      "mrr": 1.0,
-      "avg_latency_ms": 32.8
+      "mrr": 0.875,
+      "avg_latency_ms": 25.9
     },
     {
       "category": "Exact ID",
       "cases": 1,
       "recall_at_5": 1.0,
       "mrr": 1.0,
-      "avg_latency_ms": 40.6
+      "avg_latency_ms": 36.4
     }
   ],
   "cases": [
@@ -66,7 +66,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 28.3,
+      "latency_ms": 22.7,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT05929768] Shorter Chemo-Immunotherapy Without Anthracycline Drugs for Early-Stage Tri"
     },
@@ -77,12 +77,12 @@
       "expected_source": "clinical_trial",
       "hit_at_5": true,
       "hit_at_10": true,
-      "first_relevant_rank": 2,
-      "rr": 0.5,
-      "ndcg_at_5": 0.661,
-      "latency_ms": 49.8,
+      "first_relevant_rank": 1,
+      "rr": 1.0,
+      "ndcg_at_5": 1.0,
+      "latency_ms": 22.7,
       "citation_precision": 1.0,
-      "top_result": "[de_epidemiology:DE-CENTERS] Delaware Cancer Centers & County Access Overview"
+      "top_result": "[clinical_trial:NCT02474160] Collection and Storage of Tissue and Blood Samples From Patients With Cance"
     },
     {
       "id": "de_03",
@@ -93,8 +93,8 @@
       "hit_at_10": true,
       "first_relevant_rank": 1,
       "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 31.6,
+      "ndcg_at_5": 0.723,
+      "latency_ms": 21.6,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT06616584] Adding the Immunotherapy Drug Cemiplimab to Usual Treatment for People With"
     },
@@ -108,7 +108,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 26.1,
+      "latency_ms": 18.4,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT05929768] Shorter Chemo-Immunotherapy Without Anthracycline Drugs for Early-Stage Tri"
     },
@@ -119,12 +119,12 @@
       "expected_source": "clinical_trial",
       "hit_at_5": true,
       "hit_at_10": true,
-      "first_relevant_rank": 2,
-      "rr": 0.5,
-      "ndcg_at_5": 0.661,
-      "latency_ms": 47.9,
+      "first_relevant_rank": 1,
+      "rr": 1.0,
+      "ndcg_at_5": 1.0,
+      "latency_ms": 23.4,
       "citation_precision": 1.0,
-      "top_result": "[de_epidemiology:DE-CENTERS] Delaware Cancer Centers & County Access Overview"
+      "top_result": "[clinical_trial:NCT05183035] Venetoclax in Children With Relapsed Acute Myeloid Leukemia (AML) \u2014 Sites &"
     },
     {
       "id": "de_06",
@@ -135,8 +135,8 @@
       "hit_at_10": true,
       "first_relevant_rank": 1,
       "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 27.3,
+      "ndcg_at_5": 0.832,
+      "latency_ms": 20.0,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT06470243] Testing Whether the Addition of Carboplatin Chemotherapy to Cabazitaxel Che"
     },
@@ -149,8 +149,8 @@
       "hit_at_10": true,
       "first_relevant_rank": 1,
       "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 25.2,
+      "ndcg_at_5": 0.83,
+      "latency_ms": 21.4,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT05174169] Colon Adjuvant Chemotherapy Based on Evaluation of Residual Disease"
     },
@@ -164,9 +164,9 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 21.6,
+      "latency_ms": 16.0,
       "citation_precision": 1.0,
-      "top_result": "[clinical_trial:NCT00085332] Docetaxel in Treating Patients With Recurrent or Persistent Endometrial Car"
+      "top_result": "[clinical_trial:NCT06743126] SUPRAME-ACTengine\u00ae IMA203 vs. Investigator's Choice of Treatment in Previou"
     },
     {
       "id": "bio_01",
@@ -178,7 +178,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 33.1,
+      "latency_ms": 23.7,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT03971409] Avelumab With Binimetinib, Sacituzumab Govitecan, or Liposomal Doxorubicin "
     },
@@ -192,9 +192,9 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 39.7,
+      "latency_ms": 28.5,
       "citation_precision": 1.0,
-      "top_result": "[clinical_trial:NCT02759835] Local Ablative Therapy for Treatment of Oligoprogressive, EGFR-Mutated, Non"
+      "top_result": "[clinical_trial:NCT06667076] A Study of Amivantamab in Combination With Lazertinib, or Amivantamab in Co"
     },
     {
       "id": "bio_03",
@@ -206,9 +206,9 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 29.3,
+      "latency_ms": 21.1,
       "citation_precision": 1.0,
-      "top_result": "[clinical_trial:NCT06244771] A Study Evaluating FMC-376 in Participants With KRAS G12C Mutated Solid Tum"
+      "top_result": "[clinical_trial:NCT05609578] Combination Therapies With Adagrasib in Patients With Advanced NSCLC With K"
     },
     {
       "id": "bio_04",
@@ -220,7 +220,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 27.7,
+      "latency_ms": 20.7,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT07102381] A Phase 2 Neoadjuvant Study of Zanidatamab in Combination With Chemotherapy"
     },
@@ -233,10 +233,10 @@
       "hit_at_10": true,
       "first_relevant_rank": 1,
       "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 26.5,
+      "ndcg_at_5": 0.854,
+      "latency_ms": 21.2,
       "citation_precision": 1.0,
-      "top_result": "[clinical_trial:NCT01078662] Open Label Study to Assess Efficacy and Safety of Olaparib in Confirmed Gen"
+      "top_result": "[clinical_trial:NCT06888388] Long-term Safety of Nipple Sparing Mastectomy in Women With High Penetrance"
     },
     {
       "id": "bio_06",
@@ -247,10 +247,10 @@
       "hit_at_10": true,
       "first_relevant_rank": 1,
       "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 26.6,
+      "ndcg_at_5": 0.869,
+      "latency_ms": 22.4,
       "citation_precision": 1.0,
-      "top_result": "[clinical_trial:NCT07327489] Predicting Response to Immunotherapy From Analysis of Live Tumor Biopsies"
+      "top_result": "[clinical_trial:NCT06149481] Phase I/II Study of the Combination Immunotherapy Regimen: SX-682, TriAdeno"
     },
     {
       "id": "fda_01",
@@ -262,7 +262,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 22.5,
+      "latency_ms": 17.2,
       "citation_precision": 1.0,
       "top_result": "[fda_drug:pembrolizumab] Keytruda (pembrolizumab) \u2014 Side Effects & FAERS Safety Reports"
     },
@@ -276,7 +276,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 18.4,
+      "latency_ms": 13.3,
       "citation_precision": 1.0,
       "top_result": "[fda_drug:trastuzumab deruxtecan] Enhertu (trastuzumab deruxtecan) \u2014 Side Effects & FAERS Safety Reports"
     },
@@ -290,7 +290,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 32.1,
+      "latency_ms": 24.1,
       "citation_precision": 1.0,
       "top_result": "[fda_drug:sacituzumab govitecan] Trodelvy (sacituzumab govitecan) \u2014 Side Effects & FAERS Safety Reports"
     },
@@ -304,7 +304,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 6.0,
+      "latency_ms": 5.2,
       "citation_precision": 1.0,
       "top_result": "[fda_drug:osimertinib] Tagrisso (osimertinib) \u2014 Side Effects & FAERS Safety Reports"
     },
@@ -318,7 +318,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 24.2,
+      "latency_ms": 18.4,
       "citation_precision": 1.0,
       "top_result": "[fda_drug:nivolumab] Opdivo (nivolumab) \u2014 Side Effects & FAERS Safety Reports"
     },
@@ -329,12 +329,12 @@
       "expected_source": "fda_drug",
       "hit_at_5": true,
       "hit_at_10": true,
-      "first_relevant_rank": 1,
-      "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 26.3,
+      "first_relevant_rank": 3,
+      "rr": 0.333,
+      "ndcg_at_5": 0.571,
+      "latency_ms": 20.3,
       "citation_precision": 1.0,
-      "top_result": "[fda_drug:enzalutamide] Xtandi (enzalutamide) \u2014 Indications And Usage"
+      "top_result": "[clinical_trial:NCT05413421] Study of ORIC-944 in Patients With Metastatic Prostate Cancer"
     },
     {
       "id": "epi_01",
@@ -346,9 +346,9 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 43.0,
+      "latency_ms": 35.8,
       "citation_precision": 1.0,
-      "top_result": "[de_epidemiology:DE-SCP:Pancreas:mortality] Delaware Pancreas Cancer Mortality Rates"
+      "top_result": "[de_epidemiology:DE-SCP:All Cancer Sites:mortality] Delaware All Cancer Sites Cancer Mortality Rates"
     },
     {
       "id": "epi_02",
@@ -360,9 +360,9 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 39.7,
+      "latency_ms": 32.7,
       "citation_precision": 1.0,
-      "top_result": "[de_epidemiology:DE-CENTERS] Delaware Cancer Centers & County Access Overview"
+      "top_result": "[de_epidemiology:DE-SCP:All Cancer Sites:incidence] Delaware All Cancer Sites Cancer Incidence Rates"
     },
     {
       "id": "epi_03",
@@ -374,7 +374,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 43.2,
+      "latency_ms": 36.0,
       "citation_precision": 1.0,
       "top_result": "[de_epidemiology:DE-SCP:Breast (Female):incidence] Delaware Breast (Female) Cancer Incidence Rates"
     },
@@ -388,7 +388,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 45.1,
+      "latency_ms": 34.2,
       "citation_precision": 1.0,
       "top_result": "[de_epidemiology:DE-SCP:Prostate:mortality] Delaware Prostate Cancer Mortality Rates"
     },
@@ -402,7 +402,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 49.1,
+      "latency_ms": 36.3,
       "citation_precision": 1.0,
       "top_result": "[de_epidemiology:DE-CENTERS] Delaware Cancer Centers & County Access Overview"
     },
@@ -416,7 +416,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 38.0,
+      "latency_ms": 26.8,
       "citation_precision": 1.0,
       "top_result": "[pubmed:35707483] Barriers for\u00a0cancer\u00a0clinical\u00a0trial\u00a0enrollment: A\u00a0qualitative\u00a0study of the\u00a0p"
     },
@@ -430,7 +430,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 26.6,
+      "latency_ms": 22.3,
       "citation_precision": 1.0,
       "top_result": "[pubmed:41764810] EASDnet: Empowering human-centered evidence-based medicine through an evide"
     },
@@ -444,7 +444,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 33.9,
+      "latency_ms": 27.4,
       "citation_precision": 1.0,
       "top_result": "[pubmed:35080738] Disparities in Lung Cancer Treatment."
     },
@@ -455,12 +455,12 @@
       "expected_source": "pubmed",
       "hit_at_5": true,
       "hit_at_10": true,
-      "first_relevant_rank": 1,
-      "rr": 1.0,
-      "ndcg_at_5": 1.0,
-      "latency_ms": 32.7,
+      "first_relevant_rank": 2,
+      "rr": 0.5,
+      "ndcg_at_5": 0.661,
+      "latency_ms": 26.9,
       "citation_precision": 1.0,
-      "top_result": "[pubmed:39682268] Predictive Factors of Antibody-Drug Conjugate Treatment in Metastatic Breas"
+      "top_result": "[clinical_trial:NCT04434040] Atezolizumab + Sacituzumab Govitecan to Prevent Recurrence in TNBC (ASPRIA)"
     },
     {
       "id": "nct_01",
@@ -472,7 +472,7 @@
       "first_relevant_rank": 1,
       "rr": 1.0,
       "ndcg_at_5": 1.0,
-      "latency_ms": 40.6,
+      "latency_ms": 36.4,
       "citation_precision": 1.0,
       "top_result": "[clinical_trial:NCT00736749] Long-Term Follow-Up of Patients Who Have Participated in Children's Oncolog"
     }

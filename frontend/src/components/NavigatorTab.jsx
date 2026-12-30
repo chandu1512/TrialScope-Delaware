@@ -108,10 +108,13 @@ function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
         {card.distance_miles !== null && card.distance_miles !== undefined && (
           <span className="mono text-[#0d5c63] font-medium">{card.distance_miles} mi</span>
         )}
-        {card.nearest_site && (
+        {(card.top_sites?.[0] || card.nearest_site) && (
           <span className="inline-flex items-center gap-1 truncate max-w-full">
             <MapPin className="w-3 h-3 shrink-0" />
-            <span className="truncate">{card.nearest_site}</span>
+            <span className="truncate">{card.top_sites?.[0] || card.nearest_site}</span>
+            {card.top_sites?.length > 1 && (
+              <span className="mono text-[10px] text-[#66727f] shrink-0">+{card.top_sites.length - 1}</span>
+            )}
           </span>
         )}
       </div>
@@ -309,7 +312,7 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
         { question, history, filters, top_k: 8 },
         {
           onMeta: (meta) => {
-            if (meta.trial_cards?.length) setLatestCards(meta.trial_cards)
+            setLatestCards(meta.trial_cards || [])
             setMessages((prev) =>
               prev.map((m, i) =>
                 i === assistantIdx

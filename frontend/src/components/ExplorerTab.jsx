@@ -200,22 +200,48 @@ export default function ExplorerTab({ stats }) {
           </div>
 
           <div className="lg:col-span-7 surface-card rounded-lg p-5">
-            <h3 className="text-[14px] font-semibold text-[#182026] mb-3">
-              County cancer rates compared to open recruiting trials
+            <h3 className="text-[14px] font-semibold text-[#182026] mb-1">
+              County cancer rates vs. open recruiting trials
             </h3>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={countyChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e9e6de" />
-                  <XAxis dataKey="name" stroke="#5a6672" fontSize={12} />
-                  <YAxis stroke="#5a6672" fontSize={11} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="Incidence" fill="#c78a32" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Mortality" fill="#b44a4a" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Open trials" fill="#1f6f4a" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+            <p className="text-[11.5px] text-[#66727f] mb-3">
+              Shown on separate scales so rates per 100,000 and trial counts are never mixed on the same axis.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <div className="text-[11px] font-medium text-[#5a6672] mb-1.5">
+                  Age-adjusted rate (per 100,000)
+                </div>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={countyChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e9e6de" />
+                      <XAxis dataKey="name" stroke="#5a6672" fontSize={11} />
+                      <YAxis stroke="#5a6672" fontSize={10.5} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="Incidence" fill="#c78a32" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="Mortality" fill="#b44a4a" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-medium text-[#5a6672] mb-1.5">
+                  Open recruiting trials (count)
+                </div>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={countyChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e9e6de" />
+                      <XAxis dataKey="name" stroke="#5a6672" fontSize={11} />
+                      <YAxis allowDecimals={false} stroke="#5a6672" fontSize={10.5} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="Open trials" fill="#1f6f4a" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -296,6 +322,9 @@ export default function ExplorerTab({ stats }) {
                 ))}
               </select>
             </div>
+            <p className="text-[11.5px] text-[#66727f] -mt-2 leading-snug">
+              FAERS reports reflect submitted adverse events — they do <strong className="font-medium text-[#43505c]">not</strong> prove causation, verify diagnosis, or measure true incidence rates.
+            </p>
 
             {drugDetail && (
               <>

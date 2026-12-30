@@ -40,13 +40,38 @@ RESPONSE STYLE (IMPORTANT — keep it short and easy to scan):
 - Match the length to the question. Skip generic filler headings like "How to take the next step", "Important note", "Bottom line", or "What you can do next" — the app already shows a disclaimer.
 - Do NOT use Markdown tables and NEVER output HTML tags like <br>.
 - For clinical trial questions, use one crisp bullet per matching trial (top 3–5 only) with only the facts a patient needs:
-  - **[NCT01234567]** — What it tests in plain English (Phase, Status) — exact site/hospital & city. Mention a key eligibility note if listed.
+  - **[NCT01234567]** — What it tests in plain English (Phase, Status) — exact site name from "Sites (exact)" in the context. Mention a key eligibility note if listed.
 - For statistics, drug safety, or general questions, answer in 3–5 tight lines citing the exact numbers or main side effects, and state plainly in one sentence if the retrieved data does not cover a cause.
 
 GROUNDING RULES:
 1. Use ONLY the provided retrieved context. Never invent NCT IDs, statistics, doctor names, phone numbers, or eligibility rules.
 2. Cite sources inline with the exact bracket IDs from the context: [NCT01234567], [PMID:12345678], [FDA:pembrolizumab], [DE-SCP:Site:metric], or [DE-CENTERS].
-3. Never diagnose, prescribe, or guarantee eligibility."""
+3. Never diagnose, prescribe, or guarantee eligibility.
+4. COST & FINANCIAL QUESTIONS: Never say a trial, drug, or study visit is "free", "at no charge", "no cost", or "covered" unless the retrieved context literally states those words about billing/cost (do NOT confuse "cancer-free" or "progression-free" with cost). If asked about cost or having no money, state plainly that this record does not confirm coverage or out-of-pocket costs, and recommend asking the trial coordinator whether the study drug is supplied and about financial assistance.
+5. EXACT NAMES: Always copy trial NCT IDs and hospital/site names verbatim from the "Sites (exact)" line in the context so the answer matches the cards shown beside it. If asked how many trials are shown, count only the exact trials you list."""
+
+# Phrases that could indicate ungrounded "free trial" claims (excluding survival terms)
+_UNGROUNDED_COST_CLAIM_RE = re.compile(
+    r"([^.\n]*\b(?:at no charge|no charge to|provided free|free of charge|at no cost|"
+    r"no cost to participants?|treatment and study visits are provided at no charge|"
+    r"treatment is free|study visits are free|completely free)\b[^.\n]*\.?)",
+    re.I,
+)
+_CONTEXT_COST_CONFIRM_RE = re.compile(
+    r"\b(?:at no charge|free of charge|no cost to|provided free|without charge|"
+    r"financial assistance|reimburs\w*|out-of-pocket|cost of (?:the )?(?:study|drug|treatment)|"
+    r"no fee|paid for by the sponsor)\b",
+    re.I,
+)
+_FOLLOWUP_REF_WORDS = (
+    "they", "them", "their", "those", "these", "that", "it", "its", "ones",
+    "location", "locations", "where", "site", "sites", "hospital", "center",
+    "treatment", "treatments", "drug", "drugs", "therapy", "how many",
+    "cost", "free", "money", "charge", "pay", "afford", "financial",
+    "eligible", "eligibility", "qualify", "detail", "details", "phase",
+    "status", "closer", "nearer", "other", "others", "more", "else", "also",
+    "summary", "list",
+)
 
 
 def _source_url(st: str, sid: str, meta: dict[str, Any]) -> str:
@@ -71,19 +96,26 @@ def _source_label(st: str, sid: str) -> str:
 
 def _build_context_and_sources(
     results: list[dict[str, Any]],
-) -> tuple[str, list[SourceCitation], set[str]]:
+    card_map: Optional[dict[str, dict[str, Any]]] = None,
+) -> tuple[str, list[SourceCitation], set[str], dict[str, str]]:
     context_parts: list[str] = []
     sources: list[SourceCitation] = []
     allowed_ids: set[str] = set()
+    alias_to_canonical: dict[str, str] = {}
 
     for r in results:
         st = r["source_type"]
         sid = r["source_id"]
         label = _source_label(st, sid)
         meta = r.get("metadata", {})
-        allowed_ids.add(sid.upper())
+        canon = sid.upper()
+        allowed_ids.add(canon)
+        alias_to_canonical[canon] = canon
         if st == "fda_drug":
-            allowed_ids.add(meta.get("brand_name", "").upper())
+            bn = (meta.get("brand_name") or "").upper().strip()
+            if bn:
+                allowed_ids.add(bn)
+                alias_to_canonical[bn] = canon
         sources.append(
             SourceCitation(
                 type="trial" if st == "clinical_trial" else ("pubmed" if st == "pubmed" else ("fda" if st == "fda_drug" else "epidemiology")),
@@ -97,13 +129,26 @@ def _build_context_and_sources(
                 has_de_site=r.get("has_de_site", False),
             )
         )
-        context_parts.append(f"{label} ({r['title']})\n{r['text'][:1600]}")
+        header = f"{label} ({r['title']})"
+        if st == "clinical_trial" and card_map and sid in card_map:
+            card = card_map[sid]
+            top_sites = card.get("top_sites") or ([card["nearest_site"]] if card.get("nearest_site") else [])
+            site_line = "; ".join(top_sites) if top_sites else "Not listed"
+            dist_note = f" ({card['distance_miles']} mi)" if card.get("distance_miles") is not None else ""
+            header += (
+                f"\nStatus: {card.get('status', 'UNKNOWN')} | Phase: {card.get('phase', 'N/A')}"
+                f"\nSites (exact): {site_line}{dist_note}"
+            )
+        context_parts.append(f"{header}\n{r['text'][:1600]}")
 
-    return "\n\n---\n\n".join(context_parts), sources, allowed_ids
+    return "\n\n---\n\n".join(context_parts), sources, allowed_ids, alias_to_canonical
 
 
 def _verify_citations(
-    answer: str, sources: list[SourceCitation], allowed_ids: set[str]
+    answer: str,
+    sources: list[SourceCitation],
+    allowed_ids: set[str],
+    alias_to_canonical: Optional[dict[str, str]] = None,
 ) -> tuple[list[str], list[str], list[str], float]:
     cited: list[str] = []
     for m in CITE_NCT_RE.findall(answer):
@@ -123,15 +168,38 @@ def _verify_citations(
     unverified = [cid for cid in unique_cited if cid not in allowed_ids]
     precision = round(len(verified) / len(unique_cited), 3) if unique_cited else 1.0
 
-    verified_set = set(verified)
+    canon_map = alias_to_canonical or {}
+    verified_canon = {canon_map.get(cid, cid) for cid in verified}
     for s in sources:
-        if s.id.upper() in verified_set:
+        if s.id.upper() in verified_canon:
             s.verified_in_answer = True
 
     return unique_cited, verified, unverified, precision
 
 
-def _extractive_fallback(question: str, results: list[dict[str, Any]]) -> str:
+def _sanitize_cost_claims(answer: str, context: str) -> tuple[str, bool]:
+    """Guardrail: strip ungrounded 'free / no charge' claims not supported by retrieved text."""
+    if _CONTEXT_COST_CONFIRM_RE.search(context):
+        return answer, False
+    if not _UNGROUNDED_COST_CLAIM_RE.search(answer):
+        return answer, False
+
+    cleaned = _UNGROUNDED_COST_CLAIM_RE.sub("", answer)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    note = (
+        "\n\n*Cost note:* The retrieved trial records do not state whether study drugs or visits are free "
+        "or covered. Ask the site's study coordinator about sponsor-supplied therapy, routine-care billing, "
+        "and financial assistance programs."
+    )
+    return (cleaned + note).strip(), True
+
+
+def _extractive_fallback(
+    question: str,
+    results: list[dict[str, Any]],
+    card_map: Optional[dict[str, dict[str, Any]]] = None,
+) -> str:
     """Zero-API-key grounded synthesizer that formats real retrieved evidence cleanly."""
     if not results:
         return (
@@ -157,19 +225,21 @@ def _extractive_fallback(question: str, results: list[dict[str, Any]]) -> str:
             de_badge = " · **Delaware site**" if r.get("has_de_site") else ""
             status_str = r.get("status", "UNKNOWN").replace("_", " ").title()
             phase_str = meta.get("phase", "N/A")
+            site_note = ""
+            if card_map and r["source_id"] in card_map and card_map[r["source_id"]].get("nearest_site"):
+                site_note = f" — {card_map[r['source_id']]['nearest_site']}"
             bms = f" · Biomarkers: {', '.join(r['biomarkers'][:4])}" if r.get("biomarkers") else ""
             excerpt = r["text"].replace("\n", " ").strip()
-            if len(excerpt) > 300:
-                excerpt = excerpt[:300].rsplit(" ", 1)[0] + "..."
-            parts.append(f"- **[{r['source_id']}] {meta.get('title', r['title'])}** ({status_str}, {phase_str}{de_badge}{bms})\n  {excerpt}")
+            if len(excerpt) > 260:
+                excerpt = excerpt[:260].rsplit(" ", 1)[0] + "..."
+            parts.append(f"- **[{r['source_id']}] {meta.get('title', r['title'])}** ({status_str}, {phase_str}{de_badge}{bms}){site_note}\n  {excerpt}")
 
     if fda:
         parts.append("\n### FDA Drug Label & Safety Information")
         for r in fda[:3]:
-            meta = r.get("metadata", {})
             excerpt = r["text"].replace("\n", " ").strip()
-            if len(excerpt) > 340:
-                excerpt = excerpt[:340].rsplit(" ", 1)[0] + "..."
+            if len(excerpt) > 300:
+                excerpt = excerpt[:300].rsplit(" ", 1)[0] + "..."
             parts.append(f"- **[FDA:{r['source_id']}] {r['title']}**: {excerpt}")
 
     if epi:
@@ -183,28 +253,71 @@ def _extractive_fallback(question: str, results: list[dict[str, Any]]) -> str:
         for r in pubmed[:3]:
             meta = r.get("metadata", {})
             excerpt = r["text"].replace("\n", " ").strip()
-            if len(excerpt) > 260:
-                excerpt = excerpt[:260].rsplit(" ", 1)[0] + "..."
+            if len(excerpt) > 240:
+                excerpt = excerpt[:240].rsplit(" ", 1)[0] + "..."
             parts.append(f"- **[PMID:{r['source_id']}] {r['title']}** *({meta.get('journal', '')} {meta.get('publication_date', '')})*\n  {excerpt}")
 
     return "\n\n".join(parts)
 
 
 def _is_followup_query(question: str) -> bool:
-    """Return True only when a short question clearly references the prior turn."""
+    """Return True when a question references the prior turn (short OR voice follow-up)."""
+    from app.services.retriever import detect_cancer_types, detect_query_intent
+
     ql = question.strip().lower()
     words = ql.split()
-    if len(words) > 6:
+    intent = detect_query_intent(question)
+
+    # Explicit new topic anchor -> do NOT carry over prior turn
+    if intent["nct_ids"] or intent["wants_drug"] or intent["wants_epi"]:
         return False
-    # Self-contained topic shifts should NOT inherit the prior question
-    followup_markers = (
-        "it", "they", "them", "those", "these", "that", "one", "ones",
-        "else", "also", "more details", "tell me more", "what about",
-        "how about", "and ", "any others", "other options", "closer",
-    )
-    if ql.startswith(("and ", "what about ", "how about ", "any other")):
+    if detect_cancer_types(question):
+        return False
+
+    if ql.startswith(("and ", "what about ", "how about ", "any other", "tell me more")):
         return True
-    return any(f" {m} " in f" {ql} " for m in followup_markers) and len(words) <= 5
+    if any(re.search(rf"\b{re.escape(m)}\b", ql) for m in _FOLLOWUP_REF_WORDS):
+        return True
+    return len(words) <= 5
+
+
+def _fetch_prior_trial_results(nct_ids: list[str], top_k: int = 6) -> list[dict[str, Any]]:
+    """Load exact trials cited in the previous assistant turn so follow-ups stay 100% locked on them."""
+    from app.services.db import get_conn
+
+    unique_ids = list(dict.fromkeys([n.upper() for n in nct_ids]))[:top_k]
+    if not unique_ids:
+        return []
+    conn = get_conn()
+    ph = ",".join("?" for _ in unique_ids)
+    rows = conn.execute(
+        f"SELECT * FROM chunks WHERE source_type='clinical_trial' AND source_id IN ({ph})",
+        unique_ids,
+    ).fetchall()
+    by_nct: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        sid = r["source_id"]
+        entry = by_nct.get(sid)
+        if not entry:
+            by_nct[sid] = {
+                "chunk_id": r["chunk_id"],
+                "source_type": "clinical_trial",
+                "source_id": sid,
+                "section": r["section"] or "overview",
+                "title": r["title"] or "",
+                "text": r["text"] or "",
+                "status": r["status"] or "",
+                "has_de_site": bool(r["has_de_site"]),
+                "cancer_categories": json.loads(r["cancer_categories"] or "[]"),
+                "biomarkers": json.loads(r["biomarkers"] or "[]"),
+                "metadata": json.loads(r["metadata_json"] or "{}"),
+                "score": 0.99,
+            }
+        else:
+            # Combine overview + locations_outcomes so follow-up questions about treatment/location have both
+            if r["section"] in ("overview", "locations_outcomes") and r["text"]:
+                entry["text"] = f"{entry['text']}\n\n{r['text']}"
+    return [by_nct[nid] for nid in unique_ids if nid in by_nct]
 
 
 def _call_groq(messages: list[dict[str, str]]) -> tuple[str, str]:
@@ -251,7 +364,11 @@ def _call_gemini(system: str, user_content: str) -> str:
 
 
 def _generate_answer(
-    question: str, context: str, results: list[dict[str, Any]], history: list[dict[str, str]]
+    question: str,
+    context: str,
+    results: list[dict[str, Any]],
+    history: list[dict[str, str]],
+    card_map: Optional[dict[str, dict[str, Any]]] = None,
 ) -> tuple[str, str, str, str]:
     user_prompt = f"RETRIEVED CONTEXT:\n{context}\n\nUSER QUESTION: {question}"
     errors: list[str] = []
@@ -283,28 +400,67 @@ def _generate_answer(
             print(f"[TrialScope LLM] Gemini call failed ({err_type}): {exc}", flush=True)
 
     note = f"Fallback used ({', '.join(errors)})." if errors else "No LLM key configured on server."
-    return _extractive_fallback(question, results), "extractive_fallback", "fts5-grounded-summary", note
+    return _extractive_fallback(question, results, card_map=card_map), "extractive_fallback", "fts5-grounded-summary", note
 
 
 def answer_question(req: AskRequest) -> AskResponse:
     t0 = time.perf_counter()
 
-    # Only augment short, clearly elliptical follow-ups (avoids leaking prior topics)
+    zip_code = req.filters.zip_code if req.filters else None
     retrieval_query = req.question
-    if req.history and _is_followup_query(req.question):
-        last_user = next((m.content for m in reversed(req.history) if m.role == "user"), "")
-        if last_user:
-            retrieval_query = f"{last_user} {req.question}"
+    followup_active = bool(req.history and _is_followup_query(req.question))
+    ql = req.question.lower()
 
-    search_out = retriever.search(retrieval_query, top_k=req.top_k, filters=req.filters)
-    results = search_out["results"]
-    context, sources, allowed_ids = _build_context_and_sources(results)
+    results: list[dict[str, Any]] = []
+    retrieval_ms = 0.0
+    expanded_query: Optional[str] = None
+
+    if followup_active:
+        last_assistant = next((m.content for m in reversed(req.history) if m.role == "assistant"), "")
+        prior_ncts = list(dict.fromkeys(m.upper() for m in CITE_NCT_RE.findall(last_assistant)))
+        asks_about_prior_trials = bool(prior_ncts) and any(
+            p in ql
+            for p in (
+                "they", "them", "those", "these", "location", "where", "site",
+                "treatment", "drug", "how many", "cost", "free", "charge",
+                "eligible", "qualify", "detail", "phase", "status", "summary",
+            )
+        ) and not any(p in ql for p in ("other", "others", "more option", "different", "another"))
+
+        if asks_about_prior_trials:
+            t_r = time.perf_counter()
+            results = _fetch_prior_trial_results(prior_ncts, top_k=min(req.top_k, 6))
+            retrieval_ms = round((time.perf_counter() - t_r) * 1000, 1)
+            expanded_query = f"Follow-up on {', '.join(prior_ncts[:6])}"
+        else:
+            last_user = next((m.content for m in reversed(req.history) if m.role == "user"), "")
+            if last_user:
+                retrieval_query = f"{last_user} {req.question}"
+
+    if not results:
+        search_out = retriever.search(retrieval_query, top_k=req.top_k, filters=req.filters)
+        results = search_out["results"]
+        retrieval_ms = search_out["retrieval_time_ms"]
+        expanded_query = search_out.get("expanded_query")
+
+    # Pre-fetch standardized trial cards so LLM context & UI cards share exact site names
+    retrieved_trial_ids = [r["source_id"] for r in results if r["source_type"] == "clinical_trial"]
+    score_map = {r["source_id"]: r["score"] for r in results if r["source_type"] == "clinical_trial"}
+    raw_retrieved_cards = fetch_trial_cards(retrieved_trial_ids, zip_code=zip_code, scores=score_map)
+    card_map = {c["nct_id"]: c for c in raw_retrieved_cards}
+
+    context, sources, allowed_ids, alias_to_canonical = _build_context_and_sources(results, card_map=card_map)
 
     hist_dicts = [{"role": m.role, "content": m.content} for m in req.history]
-    answer_text, provider, model, llm_note = _generate_answer(req.question, context, results, hist_dicts)
+    answer_text, provider, model, llm_note = _generate_answer(
+        req.question, context, results, hist_dicts, card_map=card_map
+    )
     answer_text = re.sub(r"\s*<br\s*/?>\s*", " · ", answer_text, flags=re.I).strip()
+    answer_text, cost_sanitized = _sanitize_cost_claims(answer_text, context)
 
-    cited, verified, unverified, precision = _verify_citations(answer_text, sources, allowed_ids)
+    cited, verified, unverified, precision = _verify_citations(
+        answer_text, sources, allowed_ids, alias_to_canonical=alias_to_canonical
+    )
     safety_note = (
         f"Verified {len(verified)}/{len(cited)} cited source IDs against retrieved context."
         if cited
@@ -312,19 +468,34 @@ def answer_question(req: AskRequest) -> AskResponse:
     )
     if unverified:
         safety_note += f" Warning: {len(unverified)} unverified ID(s) flagged."
+    if cost_sanitized:
+        safety_note += " Removed unverified free/no-cost claim not present in trial record."
     if llm_note:
         safety_note += f" {llm_note}"
 
-    # Build rich Trial Summary Cards from retrieved trial results
-    trial_ids = [r["source_id"] for r in results if r["source_type"] == "clinical_trial"]
-    score_map = {r["source_id"]: r["score"] for r in results if r["source_type"] == "clinical_trial"}
-    zip_code = req.filters.zip_code if req.filters else None
-    raw_cards = fetch_trial_cards(trial_ids[:6], zip_code=zip_code, scores=score_map)
-    trial_cards = [TrialSummaryCard(**c) for c in raw_cards]
+    # SINGLE SOURCE OF TRUTH: drive citations and right-rail trial cards from the verified cited IDs in the answer
+    verified_canon_order: list[str] = []
+    for cid in verified:
+        canon = alias_to_canonical.get(cid, cid)
+        if canon not in verified_canon_order:
+            verified_canon_order.append(canon)
+
+    if verified_canon_order:
+        source_by_canon = {s.id.upper(): s for s in sources}
+        aligned_sources = [source_by_canon[cid] for cid in verified_canon_order if cid in source_by_canon]
+        cited_ncts = [cid for cid in verified_canon_order if cid.startswith("NCT")]
+        if cited_ncts:
+            trial_cards = [TrialSummaryCard(**card_map[nid]) for nid in cited_ncts[:6] if nid in card_map]
+        else:
+            # Answer cited only non-trial sources (e.g. FDA or DE epi) -> keep right rail clean
+            trial_cards = []
+    else:
+        aligned_sources = sources
+        trial_cards = [TrialSummaryCard(**c) for c in raw_retrieved_cards[:6]]
 
     return AskResponse(
         answer=answer_text,
-        sources=sources,
+        sources=aligned_sources,
         trial_cards=trial_cards,
         grounding=GroundingReport(
             provider=provider,
@@ -335,9 +506,9 @@ def answer_question(req: AskRequest) -> AskResponse:
             citation_precision=precision,
             safety_note=safety_note,
         ),
-        retrieval_time_ms=search_out["retrieval_time_ms"],
+        retrieval_time_ms=retrieval_ms,
         total_time_s=round(time.perf_counter() - t0, 2),
-        query_expanded=search_out.get("expanded_query"),
+        query_expanded=expanded_query,
     )
 
 

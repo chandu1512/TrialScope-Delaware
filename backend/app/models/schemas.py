@@ -55,6 +55,7 @@ class TrialSummaryCard(BaseModel):
     de_counties: list[str] = Field(default_factory=list)
     states: list[str] = Field(default_factory=list)
     nearest_site: Optional[str] = None
+    top_sites: list[str] = Field(default_factory=list)
     distance_miles: Optional[float] = None
     sponsor: str = ""
     enrollment: int = 0

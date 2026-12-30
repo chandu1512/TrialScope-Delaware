@@ -101,14 +101,26 @@ export default function EvalsTab({ stats }) {
           />
         </div>
 
-        {evals?.available && (
+        {evals?.available && (() => {
+          const hit5 = evals.cases ? evals.cases.filter((c) => c.hit_at_5).length : null
+          const hit10 = evals.cases ? evals.cases.filter((c) => c.hit_at_10).length : null
+          const fmtPct = (v) => `${(v * 100).toFixed(1).replace(/\.0$/, '')}%`
+          return (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              <StatBlock label="Recall@5" value={`${Math.round(evals.metrics.recall_at_5 * 100)}%`} />
-              <StatBlock label="Recall@10" value={`${Math.round(evals.metrics.recall_at_10 * 100)}%`} />
+              <StatBlock
+                label="Recall@5"
+                value={fmtPct(evals.metrics.recall_at_5)}
+                note={hit5 !== null ? `${hit5} of ${evals.total_cases} top 5` : undefined}
+              />
+              <StatBlock
+                label="Recall@10"
+                value={fmtPct(evals.metrics.recall_at_10)}
+                note={hit10 !== null ? `${hit10} of ${evals.total_cases} top 10` : undefined}
+              />
               <StatBlock label="MRR" value={evals.metrics.mrr.toFixed(3)} />
               <StatBlock label="NDCG@5" value={evals.metrics.ndcg_at_5.toFixed(3)} />
-              <StatBlock label="Citation check" value={`${Math.round(evals.metrics.citation_precision * 100)}%`} />
+              <StatBlock label="Citation check" value={fmtPct(evals.metrics.citation_precision)} />
               <StatBlock label="Median latency" value={`${evals.metrics.latency_p50_ms} ms`} note={`p95: ${evals.metrics.latency_p95_ms} ms`} />
             </div>
 
@@ -174,7 +186,8 @@ export default function EvalsTab({ stats }) {
               </div>
             </div>
           </>
-        )}
+          )
+        })()}
       </div>
     </div>
   )

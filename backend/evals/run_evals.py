@@ -36,49 +36,59 @@ from app.services.retriever import retriever
 
 EVAL_CASES: list[dict[str, Any]] = [
     # --- Delaware clinical trial discovery ---
-    {"id": "de_01", "category": "DE Trials", "query": "Are there breast cancer trials recruiting near Newark, Delaware?", "expected_source": "clinical_trial", "must_match_any": ["breast", "newark", "christiana", "graham"], "expect_de": True},
-    {"id": "de_02", "category": "DE Trials", "query": "What clinical trials is Helen F. Graham Cancer Center running?", "expected_source": "clinical_trial", "must_match_any": ["graham", "christiana", "delaware"], "expect_de": True},
-    {"id": "de_03", "category": "DE Trials", "query": "Recruiting lung cancer immunotherapy trials in Delaware", "expected_source": "clinical_trial", "must_match_any": ["lung", "immunotherap", "pembrolizumab", "nivolumab", "nsclc", "pd-"], "expect_de": True},
-    {"id": "de_04", "category": "DE Trials", "query": "Clinical trials at Beebe Medical Center in Lewes Delaware", "expected_source": "clinical_trial", "must_match_any": ["beebe", "lewes", "rehoboth", "delaware"], "expect_de": True},
-    {"id": "de_05", "category": "DE Trials", "query": "Pediatric cancer trials at Alfred I. duPont Hospital for Children Nemours Wilmington", "expected_source": "clinical_trial", "must_match_any": ["dupont", "children", "nemours", "pediatric", "wilmington"], "expect_de": True},
-    {"id": "de_06", "category": "DE Trials", "query": "Prostate cancer trials recruiting in Delaware", "expected_source": "clinical_trial", "must_match_any": ["prostate", "delaware"], "expect_de": True},
-    {"id": "de_07", "category": "DE Trials", "query": "Colorectal cancer trials available near Dover Delaware", "expected_source": "clinical_trial", "must_match_any": ["colorectal", "colon", "rectal", "dover"], "expect_de": True},
-    {"id": "de_08", "category": "DE Trials", "query": "Melanoma clinical trials in Delaware or Philadelphia", "expected_source": "clinical_trial", "must_match_any": ["melanoma"], "expect_de": False},
+    {"id": "de_01", "category": "DE Trials", "query": "Are there breast cancer trials recruiting near Newark, Delaware?", "expected_source": "clinical_trial", "title_must_match_any": ["breast"], "must_match_any": ["newark", "christiana", "graham"], "expect_de": True},
+    {"id": "de_02", "category": "DE Trials", "query": "What clinical trials is Helen F. Graham Cancer Center running?", "expected_source": "clinical_trial", "must_match_any": ["helen f graham", "helen f. graham", "graham cancer"], "expect_de": True},
+    {"id": "de_03", "category": "DE Trials", "query": "Recruiting lung cancer immunotherapy trials in Delaware", "expected_source": "clinical_trial", "title_must_match_any": ["lung", "nsclc"], "must_match_any": ["immunotherap", "pembrolizumab", "nivolumab", "durvalumab", "atezolizumab", "pd-"], "expect_de": True},
+    {"id": "de_04", "category": "DE Trials", "query": "Clinical trials at Beebe Medical Center in Lewes Delaware", "expected_source": "clinical_trial", "must_match_any": ["beebe"], "expect_de": True},
+    {"id": "de_05", "category": "DE Trials", "query": "Pediatric cancer trials at Alfred I. duPont Hospital for Children Nemours Wilmington", "expected_source": "clinical_trial", "must_match_any": ["dupont", "nemours"], "expect_de": True},
+    {"id": "de_06", "category": "DE Trials", "query": "Prostate cancer trials recruiting in Delaware", "expected_source": "clinical_trial", "title_must_match_any": ["prostate"], "must_match_any": ["delaware"], "expect_de": True},
+    {"id": "de_07", "category": "DE Trials", "query": "Colorectal cancer trials available near Dover Delaware", "expected_source": "clinical_trial", "title_must_match_any": ["colorectal", "colon", "rectal"], "must_match_any": ["dover", "bayhealth", "delaware"], "expect_de": True},
+    {"id": "de_08", "category": "DE Trials", "query": "Melanoma clinical trials in Delaware or Philadelphia", "expected_source": "clinical_trial", "title_must_match_any": ["melanoma"], "must_match_any": ["melanoma"], "expect_de": False},
     # --- Biomarker & Precision Oncology ---
-    {"id": "bio_01", "category": "Biomarkers", "query": "Which recruiting trials target triple negative breast cancer TNBC?", "expected_source": "clinical_trial", "must_match_any": ["triple", "tnbc"], "expect_de": False},
-    {"id": "bio_02", "category": "Biomarkers", "query": "EGFR mutated non-small cell lung cancer NSCLC clinical trials", "expected_source": "clinical_trial", "must_match_any": ["egfr", "nsclc", "lung"], "expect_de": False},
-    {"id": "bio_03", "category": "Biomarkers", "query": "KRAS G12C lung cancer clinical trials", "expected_source": "clinical_trial", "must_match_any": ["kras", "g12c", "sotorasib"], "expect_de": False},
-    {"id": "bio_04", "category": "Biomarkers", "query": "HER2 positive breast cancer trials", "expected_source": "clinical_trial", "must_match_any": ["her2", "her-2", "trastuzumab"], "expect_de": False},
-    {"id": "bio_05", "category": "Biomarkers", "query": "BRCA1 or BRCA2 ovarian or breast cancer trials", "expected_source": "clinical_trial", "must_match_any": ["brca", "olaparib", "parp"], "expect_de": False},
-    {"id": "bio_06", "category": "Biomarkers", "query": "MSI-H dMMR colorectal cancer immunotherapy trials", "expected_source": "clinical_trial", "must_match_any": ["msi", "dmmr", "mismatch"], "expect_de": False},
+    {"id": "bio_01", "category": "Biomarkers", "query": "Which recruiting trials target triple negative breast cancer TNBC?", "expected_source": "clinical_trial", "title_must_match_any": ["triple negative", "triple-negative", "tnbc"], "must_match_any": ["triple negative", "triple-negative", "tnbc"], "expect_de": False},
+    {"id": "bio_02", "category": "Biomarkers", "query": "EGFR mutated non-small cell lung cancer NSCLC clinical trials", "expected_source": "clinical_trial", "title_must_match_any": ["lung", "nsclc"], "must_match_any": ["egfr"], "expect_de": False},
+    {"id": "bio_03", "category": "Biomarkers", "query": "KRAS G12C lung cancer clinical trials", "expected_source": "clinical_trial", "title_must_match_any": ["lung", "nsclc", "kras"], "must_match_any": ["kras", "g12c", "sotorasib", "adagrasib"], "expect_de": False},
+    {"id": "bio_04", "category": "Biomarkers", "query": "HER2 positive breast cancer trials", "expected_source": "clinical_trial", "title_must_match_any": ["breast"], "must_match_any": ["her2", "her-2", "trastuzumab"], "expect_de": False},
+    {"id": "bio_05", "category": "Biomarkers", "query": "BRCA1 or BRCA2 ovarian or breast cancer trials", "expected_source": "clinical_trial", "title_must_match_any": ["ovarian", "breast", "brca"], "must_match_any": ["brca", "olaparib", "parp"], "expect_de": False},
+    {"id": "bio_06", "category": "Biomarkers", "query": "MSI-H dMMR colorectal cancer immunotherapy trials", "expected_source": "clinical_trial", "title_must_match_any": ["colorectal", "colon", "msi", "dmmr"], "must_match_any": ["msi", "dmmr", "mismatch"], "expect_de": False},
     # --- FDA Drug Labels & Safety (FAERS) ---
-    {"id": "fda_01", "category": "FDA Safety", "query": "Explain the side effects and adverse reactions of pembrolizumab Keytruda", "expected_source": "fda_drug", "must_match_any": ["pembrolizumab", "keytruda"], "expect_de": False},
-    {"id": "fda_02", "category": "FDA Safety", "query": "What are the FDA warnings and side effects for Enhertu trastuzumab deruxtecan?", "expected_source": "fda_drug", "must_match_any": ["trastuzumab deruxtecan", "enhertu"], "expect_de": False},
-    {"id": "fda_03", "category": "FDA Safety", "query": "FDA label indications and adverse events for Trodelvy sacituzumab govitecan TNBC", "expected_source": "fda_drug", "must_match_any": ["sacituzumab", "trodelvy"], "expect_de": False},
-    {"id": "fda_04", "category": "FDA Safety", "query": "What are the FAERS adverse events for osimertinib Tagrisso?", "expected_source": "fda_drug", "must_match_any": ["osimertinib", "tagrisso"], "expect_de": False},
-    {"id": "fda_05", "category": "FDA Safety", "query": "Side effects of nivolumab Opdivo checkpoint inhibitor", "expected_source": "fda_drug", "must_match_any": ["nivolumab", "opdivo"], "expect_de": False},
-    {"id": "fda_06", "category": "FDA Safety", "query": "Safety profile and indications for enzalutamide Xtandi prostate cancer", "expected_source": "fda_drug", "must_match_any": ["enzalutamide", "xtandi"], "expect_de": False},
+    {"id": "fda_01", "category": "FDA Safety", "query": "Explain the side effects and adverse reactions of pembrolizumab Keytruda", "expected_source": "fda_drug", "must_match_source_id": "pembrolizumab", "must_match_any": ["pembrolizumab", "keytruda"], "expect_de": False},
+    {"id": "fda_02", "category": "FDA Safety", "query": "What are the FDA warnings and side effects for Enhertu trastuzumab deruxtecan?", "expected_source": "fda_drug", "must_match_source_id": "trastuzumab deruxtecan", "must_match_any": ["trastuzumab deruxtecan", "enhertu"], "expect_de": False},
+    {"id": "fda_03", "category": "FDA Safety", "query": "FDA label indications and adverse events for Trodelvy sacituzumab govitecan TNBC", "expected_source": "fda_drug", "must_match_source_id": "sacituzumab govitecan", "must_match_any": ["sacituzumab", "trodelvy"], "expect_de": False},
+    {"id": "fda_04", "category": "FDA Safety", "query": "What are the FAERS adverse events for osimertinib Tagrisso?", "expected_source": "fda_drug", "must_match_source_id": "osimertinib", "must_match_any": ["osimertinib", "tagrisso"], "expect_de": False},
+    {"id": "fda_05", "category": "FDA Safety", "query": "Side effects of nivolumab Opdivo checkpoint inhibitor", "expected_source": "fda_drug", "must_match_source_id": "nivolumab", "must_match_any": ["nivolumab", "opdivo"], "expect_de": False},
+    {"id": "fda_06", "category": "FDA Safety", "query": "Safety profile and indications for enzalutamide Xtandi prostate cancer", "expected_source": "fda_drug", "must_match_source_id": "enzalutamide", "must_match_any": ["enzalutamide", "xtandi"], "expect_de": False},
     # --- Delaware Epidemiology & Disparities ---
-    {"id": "epi_01", "category": "DE Epidemiology", "query": "What are the cancer mortality rates in Delaware by county?", "expected_source": "de_epidemiology", "must_match_any": ["mortality", "kent", "sussex", "new castle"], "expect_de": True},
-    {"id": "epi_02", "category": "DE Epidemiology", "query": "Which Delaware county has the highest cancer incidence rate?", "expected_source": "de_epidemiology", "must_match_any": ["incidence", "kent", "526", "479"], "expect_de": True},
-    {"id": "epi_03", "category": "DE Epidemiology", "query": "Breast cancer incidence rates in Delaware for Black and White women", "expected_source": "de_epidemiology", "must_match_any": ["breast", "black", "white", "delaware"], "expect_de": True},
-    {"id": "epi_04", "category": "DE Epidemiology", "query": "Prostate cancer racial disparities and mortality in Delaware", "expected_source": "de_epidemiology", "must_match_any": ["prostate", "black", "mortality", "delaware"], "expect_de": True},
-    {"id": "epi_05", "category": "DE Epidemiology", "query": "Major cancer treatment centers in New Castle, Kent, and Sussex counties", "expected_source": "de_epidemiology", "must_match_any": ["graham", "bayhealth", "beebe", "nemours"], "expect_de": True},
+    {"id": "epi_01", "category": "DE Epidemiology", "query": "What are the cancer mortality rates in Delaware by county?", "expected_source": "de_epidemiology", "must_match_source_id": "DE-SCP:All Cancer Sites:mortality", "must_match_any": ["mortality"], "expect_de": True},
+    {"id": "epi_02", "category": "DE Epidemiology", "query": "Which Delaware county has the highest cancer incidence rate?", "expected_source": "de_epidemiology", "must_match_source_id": "DE-SCP:All Cancer Sites:incidence", "must_match_any": ["incidence"], "expect_de": True},
+    {"id": "epi_03", "category": "DE Epidemiology", "query": "Breast cancer incidence rates in Delaware for Black and White women", "expected_source": "de_epidemiology", "must_match_source_id": "DE-SCP:Breast (Female):incidence", "must_match_any": ["breast", "black", "white"], "expect_de": True},
+    {"id": "epi_04", "category": "DE Epidemiology", "query": "Prostate cancer racial disparities and mortality in Delaware", "expected_source": "de_epidemiology", "must_match_source_id": "DE-SCP:Prostate:mortality", "must_match_any": ["prostate", "black", "mortality"], "expect_de": True},
+    {"id": "epi_05", "category": "DE Epidemiology", "query": "Major cancer treatment centers in New Castle, Kent, and Sussex counties", "expected_source": "de_epidemiology", "must_match_source_id": "DE-CENTERS", "must_match_any": ["graham", "bayhealth", "beebe"], "expect_de": True},
     # --- PubMed Research ---
-    {"id": "pm_01", "category": "PubMed Research", "query": "What do research studies show about cancer clinical trial enrollment barriers?", "expected_source": "pubmed", "must_match_any": ["barrier", "enroll", "recruit", "trial"], "expect_de": False},
-    {"id": "pm_02", "category": "PubMed Research", "query": "Research evidence on colorectal cancer screening disparities", "expected_source": "pubmed", "must_match_any": ["colorectal", "screening", "disparit"], "expect_de": False},
-    {"id": "pm_03", "category": "PubMed Research", "query": "PubMed studies on lung cancer biomarker testing disparities", "expected_source": "pubmed", "must_match_any": ["lung", "biomarker", "testing"], "expect_de": False},
-    {"id": "pm_04", "category": "PubMed Research", "query": "Latest research outcomes for antibody drug conjugates in breast cancer", "expected_source": "pubmed", "must_match_any": ["antibody", "conjugate", "breast", "deruxtecan", "govitecan"], "expect_de": False},
+    {"id": "pm_01", "category": "PubMed Research", "query": "What do research studies show about cancer clinical trial enrollment barriers?", "expected_source": "pubmed", "must_match_all": ["trial"], "must_match_any": ["barrier", "enroll", "recruit"], "expect_de": False},
+    {"id": "pm_02", "category": "PubMed Research", "query": "Research evidence on colorectal cancer screening disparities", "expected_source": "pubmed", "must_match_all": ["colorectal", "screening"], "must_match_any": ["disparit", "screen"], "expect_de": False},
+    {"id": "pm_03", "category": "PubMed Research", "query": "PubMed studies on lung cancer biomarker testing disparities", "expected_source": "pubmed", "must_match_all": ["lung", "biomarker"], "must_match_any": ["testing", "disparit"], "expect_de": False},
+    {"id": "pm_04", "category": "PubMed Research", "query": "Latest research outcomes for antibody drug conjugates in breast cancer", "expected_source": "pubmed", "must_match_all": ["breast"], "must_match_any": ["antibody", "conjugate", "deruxtecan", "govitecan"], "expect_de": False},
     # --- Exact NCT Lookup ---
-    {"id": "nct_01", "category": "Exact ID", "query": "Tell me about clinical trial NCT00736749", "expected_source": "clinical_trial", "must_match_any": ["nct00736749"], "expect_de": False},
+    {"id": "nct_01", "category": "Exact ID", "query": "Tell me about clinical trial NCT00736749", "expected_source": "clinical_trial", "must_match_source_id": "NCT00736749", "must_match_any": ["nct00736749"], "expect_de": False},
 ]
 
 
 def _is_relevant(result: dict[str, Any], case: dict[str, Any]) -> bool:
-    blob = f"{result.get('source_id','')} {result.get('title','')} {result.get('text','')}".lower()
-    src_ok = result.get("source_type") == case["expected_source"]
-    term_ok = any(term.lower() in blob for term in case["must_match_any"])
-    return src_ok and term_ok
+    sid = (result.get("source_id") or "").lower()
+    title = (result.get("title") or "").lower()
+    blob = f"{sid} {title} {result.get('text', '')}".lower()
+    if result.get("source_type") != case["expected_source"]:
+        return False
+    if case.get("expect_de") and case["expected_source"] == "clinical_trial" and not result.get("has_de_site"):
+        return False
+    if "must_match_source_id" in case and sid != case["must_match_source_id"].lower():
+        return False
+    if "title_must_match_any" in case and not any(t.lower() in title for t in case["title_must_match_any"]):
+        return False
+    if "must_match_all" in case and not all(t.lower() in blob for t in case["must_match_all"]):
+        return False
+    return any(term.lower() in blob for term in case["must_match_any"])
 
 
 def run_benchmark() -> dict[str, Any]:

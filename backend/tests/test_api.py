@@ -114,3 +114,88 @@ def test_drugs_and_epidemiology():
     assert e.status_code == 200
     counties = {c["name"] for c in e.json()["counties"]}
     assert counties == {"New Castle", "Kent", "Sussex"}
+
+
+def test_eligibility_hard_guards_tnbc_stage_ii():
+    """Stage II TNBC must not score metastatic, HER2+, ER+, or solid-tumor basket trials >= 50."""
+    payload = {
+        "cancer_type": "Breast",
+        "stage": "Stage II",
+        "biomarkers": ["TNBC"],
+        "age": 54,
+        "sex": "FEMALE",
+        "ecog": 1,
+        "zip_code": "19713",
+        "max_miles": 60,
+        "limit": 50,
+    }
+    r = client.post("/api/match", json=payload)
+    assert r.status_code == 200
+    matches = r.json()["matches"]
+    assert len(matches) > 0
+    forbidden_high = {"NCT04468061", "NCT06876714", "NCT05879926", "NCT05720117"}
+    for m in matches:
+        nid = m["trial"]["nct_id"]
+        if nid in forbidden_high:
+            assert m["match_score"] < 50, f"{nid} should be capped <50, got {m['match_score']}"
+            assert m["overall_fit"] == "needs_review"
+    # No bogus Leukemia tag on top breast cancer matches
+    assert "Leukemia" not in matches[0]["trial"]["cancer_categories"]
+
+
+def test_voice_lung_query_and_followup_carryover():
+    """Turn 1 conversational lung query and Turn 2 follow-up stay locked on lung trials and sync cards/citations."""
+    t1 = client.post(
+        "/api/ask",
+        json={
+            "question": (
+                "Hey hi I just want to know I have a lung cancer and it's in the second stage "
+                "and I don't have any money with me so I just want some clinical trials"
+            )
+        },
+    )
+    assert t1.status_code == 200
+    d1 = t1.json()
+    assert d1["grounding"]["citation_precision"] == 1.0
+    assert len(d1["trial_cards"]) > 0
+    # Verify single source of truth: trial cards match verified NCT citations
+    card_ids_1 = [c["nct_id"] for c in d1["trial_cards"]]
+    cited_ncts_1 = [s["id"] for s in d1["sources"] if s["type"] == "trial"]
+    assert card_ids_1 == cited_ncts_1
+    # Top trials should be lung cancer related
+    assert any("lung" in c["title"].lower() or "nsclc" in c["title"].lower() for c in d1["trial_cards"][:2])
+
+    # Turn 2 voice follow-up referencing prior results without repeating "lung cancer"
+    t2 = client.post(
+        "/api/ask",
+        json={
+            "question": "I just want the location and the treatment they are doing and how many trials I have",
+            "history": [
+                {"role": "user", "content": "I have lung cancer stage two and want clinical trials"},
+                {"role": "assistant", "content": d1["answer"]},
+            ],
+        },
+    )
+    assert t2.status_code == 200
+    d2 = t2.json()
+    assert d2["grounding"]["citation_precision"] == 1.0
+    assert d2["query_expanded"] and "Follow-up on" in d2["query_expanded"]
+    card_ids_2 = [c["nct_id"] for c in d2["trial_cards"]]
+    assert set(card_ids_2).issubset(set(card_ids_1))
+
+
+def test_cost_hallucination_guardrail():
+    from app.services.rag import _sanitize_cost_claims
+
+    fake = "[NCT06623422] — Pembrolizumab in NSCLC. Treatment and study visits are provided at no charge to participants."
+    ctx = "Phase 3 study of pembrolizumab. Primary endpoint: disease-free survival."
+    cleaned, flagged = _sanitize_cost_claims(fake, ctx)
+    assert flagged is True
+    assert "at no charge" not in cleaned.lower()
+    assert "Cost note:" in cleaned
+
+    # When context genuinely states cost coverage, do NOT strip
+    cleaned2, flagged2 = _sanitize_cost_claims(fake, "Study drug and visits are provided at no charge.")
+    assert flagged2 is False
+    assert "at no charge" in cleaned2.lower()
+

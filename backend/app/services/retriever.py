@@ -77,7 +77,45 @@ STOPWORDS = {
     "some", "that", "this", "these", "those", "be", "been", "being", "am",
     "im", "i'm", "currently", "please", "help", "much", "many", "more", "less",
     "most", "very", "high", "higher", "highest", "so", "than", "reason", "reasons",
+    "hey", "hi", "hello", "just", "want", "won", "need", "know", "money", "cost",
+    "free", "afford", "good", "really", "happening", "going", "go", "done", "doing",
+    "getting", "looking", "second", "third", "first", "fourth", "stage", "thank",
+    "thanks", "will", "only", "still", "right", "now", "like", "maybe", "think",
+    "people", "person", "thing", "things", "lot", "better", "best", "it", "its",
+    "they", "them", "their", "we", "our", "us", "also", "no", "not", "without",
+    "charge", "pay", "paid", "treatment", "treatments",
 }
+
+CANCER_QUERY_MAP: dict[str, list[str]] = {
+    "Breast": ["breast cancer", "breast", "tnbc", "triple negative", "triple-negative", "dcis"],
+    "Lung": ["lung cancer", "lung", "nsclc", "sclc", "non-small cell", "mesothelioma"],
+    "Colorectal": ["colorectal", "colon cancer", "colon", "rectal cancer", "rectal", "crc"],
+    "Prostate": ["prostate cancer", "prostate", "mcrpc"],
+    "Melanoma": ["melanoma", "skin cancer"],
+    "Pancreatic": ["pancreatic", "pancreas", "pdac"],
+    "Ovarian": ["ovarian", "ovary"],
+    "Leukemia": ["leukemia", "aml", "cll", "cml", "acute lymphoblastic"],
+    "Lymphoma": ["lymphoma", "hodgkin", "dlbcl", "myeloma"],
+    "Bladder": ["bladder", "urothelial"],
+    "Kidney": ["kidney cancer", "kidney", "renal cell", "rcc"],
+    "Liver": ["liver cancer", "liver", "hepatocellular", "hcc", "cholangiocarcinoma"],
+    "Brain": ["brain cancer", "brain", "glioblastoma", "glioma"],
+    "Head & Neck": ["head and neck", "hnscc", "oropharyngeal", "laryngeal"],
+    "Thyroid": ["thyroid cancer", "thyroid"],
+    "Endometrial": ["endometrial", "uterine", "cervical"],
+    "Gastric": ["gastric", "stomach cancer", "esophageal"],
+    "Pediatric": ["pediatric", "childhood", "children", "dupont", "nemours", "neuroblastoma"],
+}
+
+
+def detect_cancer_types(query: str) -> list[str]:
+    ql = query.lower()
+    hits: list[str] = []
+    for cat, phrases in CANCER_QUERY_MAP.items():
+        if any(re.search(rf"\b{re.escape(p)}\b", ql) for p in phrases):
+            hits.append(cat)
+    return hits
+
 
 NCT_RE = re.compile(r"\bNCT\d{8}\b", re.I)
 
@@ -90,6 +128,15 @@ def expand_query(query: str) -> tuple[str, list[str]]:
             for s in syns:
                 if s not in ql and s not in extras:
                     extras.append(s)
+    # Normalize spoken stage numbers ("second stage" -> "stage ii")
+    for spoken, canonical in (
+        ("first stage", "stage i"),
+        ("second stage", "stage ii"),
+        ("third stage", "stage iii"),
+        ("fourth stage", "stage iv"),
+    ):
+        if spoken in ql and canonical not in ql:
+            extras.append(canonical)
     expanded = query if not extras else f"{query} {' '.join(extras[:6])}"
     return expanded, extras
 
@@ -109,23 +156,30 @@ def _tokenize_for_fts(text: str) -> list[str]:
 
 def detect_query_intent(query: str) -> dict[str, Any]:
     ql = query.lower()
-    wants_centers = any(
+    explicit_trials = any(
+        w in ql
+        for w in ("trial", "trials", "recruiting", "enrolling", "eligib", "qualify", "phase 1", "phase 2", "phase 3", "nct")
+    )
+    wants_centers = (not explicit_trials) and any(
         w in ql
         for w in (
             "treatment center", "cancer center", "hospital", "facility", "facilities",
             "where can i get treated", "major center",
         )
     )
-    wants_epi = wants_centers or any(
-        w in ql
-        for w in (
-            "mortality", "death rate", "incidence", "disparit", "rate in delaware",
-            "rates in delaware", "statistics", "stats", "county", "counties",
-            "kent county", "sussex county", "new castle", "hotspot", "screening",
-            "rank", "african american", "black ", "hispanic", "how common",
-            "why cancer", "more cancer", "higher", "highest", "so high",
-            "so many", "cancer rate", "cancer burden", "epidemiolog",
-            "why is cancer", "why are cancer", "why does delaware",
+    wants_epi = wants_centers or (
+        not explicit_trials
+        and any(
+            w in ql
+            for w in (
+                "mortality", "death rate", "incidence", "disparit", "rate in delaware",
+                "rates in delaware", "statistics", "stats", "county", "counties",
+                "kent county", "sussex county", "new castle", "hotspot", "screening",
+                "rank", "african american", "black ", "hispanic", "how common",
+                "why cancer", "more cancer", "higher", "highest", "so high",
+                "so many", "cancer rate", "cancer burden", "epidemiolog",
+                "why is cancer", "why are cancer", "why does delaware",
+            )
         )
     )
     wants_drug = any(
@@ -153,14 +207,12 @@ def detect_query_intent(query: str) -> dict[str, Any]:
             "higher", "highest", "disparit",
         )
     )
-    wants_trials = any(
+    wants_trials = explicit_trials or any(
         w in ql
         for w in (
-            "trial", "recruiting", "enroll", "enrolling", "eligib", "qualify",
             "clinical", "near ", "running", "newark", "wilmington", "dover",
             "lewes", "rehoboth", "seaford", "graham", "christiana", "beebe",
-            "bayhealth", "nemours", "dupont", "phase 1", "phase 2", "phase 3",
-            "nct",
+            "bayhealth", "nemours", "dupont",
         )
     )
     wants_de = any(
@@ -176,6 +228,7 @@ def detect_query_intent(query: str) -> dict[str, Any]:
         w in ql
         for w in ("recruiting", "enrolling", "open trial", "currently open", "available", "near ", "qualify", "eligible")
     )
+    cancer_types = detect_cancer_types(query)
     return {
         "wants_epi": wants_epi,
         "wants_centers": wants_centers,
@@ -184,6 +237,7 @@ def detect_query_intent(query: str) -> dict[str, Any]:
         "wants_trials": wants_trials or (not wants_epi and not wants_drug and not wants_research),
         "wants_de": wants_de,
         "wants_recruiting": wants_recruiting,
+        "cancer_types": cancer_types,
         "nct_ids": [m.upper() for m in NCT_RE.findall(query)],
     }
 
@@ -442,28 +496,73 @@ class HybridRetriever:
             score = base_score
 
             # Boost matching source types to user intent
+            ql = query.lower()
             if intent["wants_epi"] and st == "de_epidemiology":
                 score *= 2.45 if intent["wants_de"] else 1.85
-                if intent.get("wants_centers") and r["source_id"] == "DE-CENTERS":
-                    score *= 1.9
+                sid = r["source_id"] or ""
+                if intent.get("wants_centers") and sid == "DE-CENTERS":
+                    score *= 2.4
+                elif not intent.get("wants_centers") and not intent["cancer_types"]:
+                    # Prefer All Cancer Sites over organ-specific tables when no cancer type is named
+                    if "All Cancer Sites" in sid:
+                        if "mortality" in ql and sid.endswith(":mortality"):
+                            score *= 2.2
+                        elif "incidence" in ql and sid.endswith(":incidence"):
+                            score *= 2.2
+                        else:
+                            score *= 1.65
+                elif intent["cancer_types"]:
+                    if any(ct.lower() in sid.lower() for ct in intent["cancer_types"]):
+                        score *= 1.85
             elif intent["wants_drug"] and st == "fda_drug":
                 score *= 1.80
-                if "side effect" in query.lower() or "adverse" in query.lower():
+                if "side effect" in ql or "adverse" in ql:
                     if r["section"] in {"faers_adverse_events", "adverse_reactions"}:
                         score *= 1.25
             elif intent["wants_research"] and st == "pubmed":
                 score *= 1.45
             elif intent["wants_trials"] and st == "clinical_trial":
-                score *= 1.25
+                score *= 1.35
 
-            # Boost recruiting trials & Delaware sites when relevant
+            # Boost recruiting trials, DE sites, explicit hospitals & primary cancer match
             if st == "clinical_trial":
+                title_l = (r["title"] or "").lower()
+                text_l = (r["text"] or "").lower()
+                if intent["cancer_types"]:
+                    cats_l = [c.lower() for c in json.loads(r["cancer_categories"] or "[]")]
+                    wants_l = [c.lower() for c in intent["cancer_types"]]
+                    title_hit = any(
+                        any(re.search(rf"\b{re.escape(p)}\b", title_l) for p in CANCER_QUERY_MAP.get(ct, [ct.lower()]))
+                        for ct in intent["cancer_types"]
+                    )
+                    cat_hit = any(w in cats_l for w in wants_l)
+                    if title_hit:
+                        score *= 1.85
+                    elif cat_hit:
+                        score *= 1.15
+                    else:
+                        # Strongly demote off-topic cancer trials (e.g. breast/neuroblastoma on a lung question)
+                        score *= 0.12
+                for hosp in ("beebe", "helen f graham", "graham", "bayhealth", "nemours", "dupont", "christiana"):
+                    if hosp in ql and hosp in text_l:
+                        score *= 1.55
+                        break
                 if intent["wants_de"] and r["has_de_site"]:
                     score *= 1.42
+                wants_historical = bool(intent["nct_ids"]) or any(
+                    w in ql for w in ("completed", "past trial", "closed", "terminated", "withdrawn", "previous", "history", "results of")
+                )
                 if intent["wants_recruiting"] and r["status"] == "RECRUITING":
-                    score *= 1.38
+                    score *= 1.55
+                elif intent["wants_trials"] and not wants_historical:
+                    if r["status"] == "RECRUITING":
+                        score *= 1.65
+                    elif r["status"] == "ENROLLING_BY_INVITATION":
+                        score *= 1.25
+                    elif r["status"] in ("COMPLETED", "TERMINATED", "WITHDRAWN", "SUSPENDED"):
+                        score *= 0.65
                 elif r["status"] == "RECRUITING":
-                    score *= 1.08
+                    score *= 1.15
 
             # Normalize to readable 0..1 scale relative to top RRF (~0.045)
             meta = json.loads(r["metadata_json"] or "{}")

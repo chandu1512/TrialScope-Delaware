@@ -1,8 +1,13 @@
 """
-Deterministic + Protocol-Cited Eligibility Pre-Screener for TrialScope Delaware v2.
+Honest, Protocol-Cited Eligibility Pre-Screener for TrialScope Delaware v2.
 
-Screens recruiting/active oncology trials against a structured patient profile across
-7 explicit criteria and quotes real inclusion/exclusion snippets for oncology review.
+Enforces hard clinical guards so scores never inflate mismatched trials:
+1. Primary cancer type must match trial title/conditions (not incidental mentions).
+2. Stage / metastatic conflicts (e.g., Stage II patient vs. metastatic-only trial)
+   are explicitly flagged and capped below 50 (needs_review).
+3. Biomarker conflicts (e.g., TNBC vs. ER+/HR+/HER2+ trial) are explicitly flagged
+   and capped below 45; missing required biomarker matches cap below 50.
+4. Exclusion criteria are never counted as positive biomarker matches.
 """
 
 from __future__ import annotations
@@ -21,7 +26,63 @@ from app.models.schemas import (
 from app.services.db import get_conn
 from app.utils.geo import haversine_miles, resolve_coords
 
-# Common clinical exclusion phrases to surface as transparent review warnings
+# Strict primary cancer patterns checked against title + conditions (not full exclusion text)
+CANCER_PRIMARY_RE: dict[str, re.Pattern[str]] = {
+    "breast": re.compile(r"\bbreast\b|\btnbc\b|\bductal carcinoma\b|\blobular carcinoma\b|\bdcis\b", re.I),
+    "lung": re.compile(r"\blung\b|\bnsclc\b|\bsclc\b|\bmesothelioma\b|\bnon-small[- ]cell\b|\bsmall[- ]cell lung\b", re.I),
+    "colorectal": re.compile(r"\bcolorectal\b|\bcolon\b|\brectal\b|\bcrc\b", re.I),
+    "prostate": re.compile(r"\bprostate\b|\bprostatic\b|\bmcrpc\b", re.I),
+    "melanoma": re.compile(r"\bmelanoma\b", re.I),
+    "pancreatic": re.compile(r"\bpancrea\w*\b|\bpdac\b", re.I),
+    "ovarian": re.compile(r"\bovari\w*\b|\bfallopian\b|\bperitoneal\b", re.I),
+    "leukemia": re.compile(r"\bleukemi\w*\b|\baml\b|\bcll\b|\bcml\b|\bacute lymphoblastic\b", re.I),
+    "lymphoma": re.compile(r"\blymphoma\b|\bhodgkin\b|\bdlbcl\b|\bmyeloma\b", re.I),
+    "bladder": re.compile(r"\bbladder\b|\burothelial\b", re.I),
+    "kidney": re.compile(r"\bkidney\b|\brenal cell\b|\brcc\b", re.I),
+    "liver": re.compile(r"\bliver\b|\bhepatocellular\b|\bhcc\b|\bbiliary\b|\bcholangiocarcinoma\b", re.I),
+    "brain": re.compile(r"\bbrain\b|\bglioblastoma\b|\bglioma\b|\bastrocytoma\b", re.I),
+    "head & neck": re.compile(r"\bhead and neck\b|\boropharyngeal\b|\blaryngeal\b|\bhnscc\b|\boral cavity\b", re.I),
+    "thyroid": re.compile(r"\bthyroid\b", re.I),
+    "endometrial": re.compile(r"\bendometrial\b|\buterine\b|\bcervical\b", re.I),
+    "gastric": re.compile(r"\bgastric\b|\bstomach\b|\besophageal\b", re.I),
+}
+
+# Positive-inclusion biomarker patterns (checked against title + conditions + inclusion text ONLY)
+BM_MATCH_RE: dict[str, re.Pattern[str]] = {
+    "TNBC": re.compile(r"\btriple[- ]negative\b|\btnbc\b|\ber[- ]?negative.{0,30}her[- ]?2[- ]?negative\b", re.I),
+    "HER2+": re.compile(r"\bher[- ]?2[- ]?(?:positive|\+|overexpress|amplif)\b", re.I),
+    "HR+/ER+": re.compile(r"\b(?:hr|er|pr)[- ]?(?:positive|\+)\b|\bhormone[- ]receptor[- ]positive\b|\bhormone[- ]sensitive\b|\bestrogen[- ]receptor[- ]positive\b", re.I),
+    "BRCA1/2": re.compile(r"\bbrca\s?[12]?\b", re.I),
+    "EGFR": re.compile(r"\begfr\b", re.I),
+    "KRAS": re.compile(r"\bkras\b|\bg12c\b", re.I),
+    "ALK": re.compile(r"\balk[- ]?(?:positive|\+|rearrang|fusion|mutat)\b", re.I),
+    "ROS1": re.compile(r"\bros[- ]?1\b", re.I),
+    "BRAF": re.compile(r"\bbraf\b|\bv600e\b", re.I),
+    "PD-L1/PD-1": re.compile(r"\bpd[- ]?l?1\b|\bpembrolizumab\b|\bnivolumab\b|\bimmunotherap\w*\b|\bcheckpoint\b", re.I),
+    "MSI-H/dMMR": re.compile(r"\bmsi[- ]?h\b|\bdmmr\b|\bmismatch repair\b|\bmicrosatellite instability\b", re.I),
+    "PIK3CA": re.compile(r"\bpik3ca\b|\bpten\b|\bakt1?\b", re.I),
+}
+
+METASTATIC_TITLE_RE = re.compile(
+    r"\bmetastatic\b|\bstage\s*(?:iv|4)\b|\badvanced solid\b|\bunresectable\b|\brelapsed\s*/\s*refractory\b|\badvanced or metastatic\b|\badvanced\b",
+    re.I,
+)
+EARLY_TITLE_RE = re.compile(
+    r"\bearly[- ]stage\b|\bearly\b|\bstage\s*(?:i|ii|iii|1|2|3)\b|\bneoadjuvant\b|\badjuvant\b|\bnon[- ]metastatic\b|\bresectable\b|\boperative\b|\blocalized\b|\bdcis\b",
+    re.I,
+)
+BASKET_TITLE_RE = re.compile(
+    r"\badvanced solid tumors?\b|\bsolid tumors?\b|\bmultiple (?:solid )?tumors?\b|\bpan[- ]cancer\b|\bbasket\b",
+    re.I,
+)
+
+# Mutually exclusive breast receptor conflicts
+ER_HER2_POS_RE = re.compile(
+    r"\ber[- ]?positive\b|\ber\+|\bhr[- ]?positive\b|\bhr\+|\bhormone[- ]receptor[- ]positive\b|\bhormone[- ]sensitive\b|\bendocrine therapy\b|\bher[- ]?2[- ]?positive\b|\bher[- ]?2\+",
+    re.I,
+)
+TNBC_TITLE_RE = re.compile(r"\btriple[- ]negative\b|\btnbc\b", re.I)
+
 EXCLUSION_FLAGS: list[tuple[str, re.Pattern[str], str]] = [
     (
         "Prior treatment restrictions",
@@ -74,6 +135,7 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
     )
     ph = ",".join("?" for _ in allowed_statuses)
     cancer_q = profile.cancer_type.strip().lower()
+    primary_rx = CANCER_PRIMARY_RE.get(cancer_q, re.compile(re.escape(cancer_q), re.I))
 
     rows = conn.execute(
         f"""
@@ -96,8 +158,11 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
             site_map.setdefault(sr["nct_id"], []).append(sr)
 
     origin = resolve_coords(zip_code=profile.zip_code)
-    patient_bms = {b.strip().upper() for b in profile.biomarkers if b.strip()}
+    patient_bms = [b.strip() for b in profile.biomarkers if b.strip()]
+    patient_bms_upper = {b.upper() for b in patient_bms}
     stage_token = (profile.stage or "").strip().lower()
+    patient_is_early = any(s in stage_token for s in ("stage i", "stage ii", "stage iii", "stage 1", "stage 2", "stage 3")) and "iv" not in stage_token and "metastatic" not in stage_token
+    patient_is_metastatic = ("iv" in stage_token) or ("4" in stage_token) or ("metastatic" in stage_token)
     prior_tx_lower = [t.strip().lower() for t in profile.prior_treatments if t.strip()]
 
     results: list[MatchedTrial] = []
@@ -106,11 +171,21 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
     for r in rows:
         screened += 1
         nid = r["nct_id"]
+        title = r["title"] or ""
+        conds = json.loads(r["conditions"] or "[]")
+        primary_blob = f"{title} {' '.join(conds)}"
         has_de = bool(r["has_de_site"])
+
         if profile.de_only and not has_de:
             continue
         is_ped = bool(r["is_pediatric"])
         if is_ped and not profile.include_pediatric and (profile.age is None or profile.age >= 21):
+            continue
+
+        # Hard Filter #1: Primary cancer type MUST match title or conditions
+        primary_cancer_match = bool(primary_rx.search(primary_blob))
+        is_basket = bool(BASKET_TITLE_RE.search(primary_blob)) and not primary_cancer_match
+        if not primary_cancer_match and not is_basket:
             continue
 
         # Nearest site distance calculation
@@ -130,121 +205,117 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
         if best_dist is not None and best_dist > profile.max_miles:
             continue
 
+        # Age / Sex hard disqualifiers
+        min_a, max_a = r["min_age_years"], r["max_age_years"]
+        if profile.age is not None and (
+            (min_a is not None and profile.age < min_a) or (max_a is not None and profile.age > max_a)
+        ):
+            continue
+        trial_sex = (r["sex"] or "ALL").upper()
+        if profile.sex and profile.sex != "ALL" and trial_sex not in {"ALL", profile.sex}:
+            continue
+
         score = 0
+        score_cap = 99
+        hard_mismatch = False
         checks: list[CriterionCheck] = []
         questions: list[str] = []
 
         # 1. Recruitment status
         if r["status"] == "RECRUITING":
-            score += 20
-            checks.append(CriterionCheck(criterion="Status", status="pass", detail="Currently recruiting new participants"))
+            score += 18
+            checks.append(CriterionCheck(criterion="Status", status="pass", detail="Currently recruiting"))
         elif r["status"] == "ENROLLING_BY_INVITATION":
-            score += 12
-            checks.append(CriterionCheck(criterion="Status", status="review", detail="Enrolling by invitation only — physician referral required"))
+            score += 10
+            checks.append(CriterionCheck(criterion="Status", status="review", detail="By invitation — physician referral required"))
             questions.append("Can our team request an invitation/referral to this study?")
         else:
-            score += 6
-            checks.append(CriterionCheck(criterion="Status", status="warn", detail="Active, not currently recruiting new patients"))
+            score += 5
+            checks.append(CriterionCheck(criterion="Status", status="warn", detail="Active, not recruiting new patients"))
 
         # 2. Location / Distance
         if best_dist is not None:
             if best_dist <= 20:
-                score += 20
-                checks.append(CriterionCheck(criterion="Distance", status="pass", detail=f"Site is ~{best_dist:.1f} miles away ({nearest_site})"))
+                score += 18
+                checks.append(CriterionCheck(criterion="Distance", status="pass", detail=f"~{best_dist:.1f} mi ({nearest_site})"))
             elif best_dist <= 45:
-                score += 15
-                checks.append(CriterionCheck(criterion="Distance", status="pass", detail=f"Site is ~{best_dist:.1f} miles away ({nearest_site})"))
+                score += 14
+                checks.append(CriterionCheck(criterion="Distance", status="pass", detail=f"~{best_dist:.1f} mi ({nearest_site})"))
             else:
                 score += 9
-                checks.append(CriterionCheck(criterion="Distance", status="review", detail=f"Site is ~{best_dist:.1f} miles away — consider travel frequency"))
+                checks.append(CriterionCheck(criterion="Distance", status="review", detail=f"~{best_dist:.1f} mi — consider travel frequency"))
         elif has_de:
-            score += 18
-            checks.append(CriterionCheck(criterion="Distance", status="pass", detail=f"Delaware site available ({nearest_site})"))
+            score += 16
+            checks.append(CriterionCheck(criterion="Distance", status="pass", detail=f"Delaware site ({nearest_site})"))
         else:
             score += 8
             checks.append(CriterionCheck(criterion="Distance", status="review", detail=f"Corridor site: {nearest_site or 'See protocol'}"))
 
-        # 3. Cancer type match
-        cats = json.loads(r["cancer_categories"] or "[]")
-        conds = json.loads(r["conditions"] or "[]")
-        if any(cancer_q in c.lower() for c in cats):
-            score += 18
-            checks.append(CriterionCheck(criterion="Cancer Type", status="pass", detail=f"Matches {profile.cancer_type} ({', '.join(conds[:2])})"))
+        # 3. Primary Cancer Type
+        if primary_cancer_match:
+            score += 20
+            checks.append(CriterionCheck(criterion="Cancer type", status="pass", detail=f"Primary focus includes {profile.cancer_type} ({', '.join(conds[:2])})"))
         else:
-            score += 10
-            checks.append(CriterionCheck(criterion="Cancer Type", status="review", detail=f"Lists conditions: {', '.join(conds[:3])}"))
+            # Basket/pan-tumor trial — cap honestly so it never outranks dedicated trials
+            score += 4
+            score_cap = min(score_cap, 49)
+            hard_mismatch = True
+            checks.append(CriterionCheck(criterion="Cancer type", status="warn", detail=f"Multi-tumor basket study ({', '.join(conds[:2])}) — confirm {profile.cancer_type} cohort is open"))
 
-        # 4. Age check
-        min_a, max_a = r["min_age_years"], r["max_age_years"]
-        if profile.age is not None:
-            if (min_a is not None and profile.age < min_a) or (max_a is not None and profile.age > max_a):
-                checks.append(
-                    CriterionCheck(
-                        criterion="Age",
-                        status="fail",
-                        detail=f"Patient age {profile.age} is outside protocol range ({r['min_age_raw'] or 'Any'} – {r['max_age_raw'] or 'Any'})",
-                    )
-                )
-                score -= 30
-            else:
-                score += 12
-                checks.append(
-                    CriterionCheck(
-                        criterion="Age",
-                        status="pass",
-                        detail=f"Age {profile.age} fits protocol range ({r['min_age_raw'] or 'Any'} – {r['max_age_raw'] or 'Any'})",
-                    )
-                )
-        else:
-            score += 6
-            checks.append(CriterionCheck(criterion="Age", status="review", detail=f"Protocol range: {r['min_age_raw'] or 'Any'} – {r['max_age_raw'] or 'Any'}"))
+        # 4. Age & Sex (already filtered above)
+        score += 10
+        checks.append(CriterionCheck(criterion="Age", status="pass", detail=f"Range: {r['min_age_raw'] or 'Any'} – {r['max_age_raw'] or 'Any'}"))
+        score += 6
+        checks.append(CriterionCheck(criterion="Sex", status="pass", detail=f"Eligibility: {trial_sex}"))
 
-        # 5. Sex check
-        trial_sex = (r["sex"] or "ALL").upper()
-        if profile.sex and profile.sex != "ALL" and trial_sex not in {"ALL", profile.sex}:
-            checks.append(CriterionCheck(criterion="Sex", status="fail", detail=f"Protocol restricts enrollment to {trial_sex}"))
-            score -= 35
-        else:
-            score += 8
-            checks.append(CriterionCheck(criterion="Sex", status="pass", detail=f"Protocol sex eligibility: {trial_sex}"))
-
-        # 6. Biomarker alignment
-        trial_bms = json.loads(r["biomarkers"] or "[]")
-        trial_bms_upper = {b.upper() for b in trial_bms}
-        if patient_bms:
-            overlap = sorted(
-                b for b in profile.biomarkers
-                if any(b.upper() in tb or tb in b.upper() for tb in trial_bms_upper)
-            )
-            if overlap:
-                score += 16
-                ev = _extract_snippet(r["inclusion_text"] or r["summary"], re.compile("|".join(re.escape(o.replace("+", "")) for o in overlap), re.I))
-                checks.append(CriterionCheck(criterion="Biomarkers", status="pass", detail=f"Matches selected biomarker(s): {', '.join(overlap)}", evidence=ev))
-            elif trial_bms:
-                score += 4
-                checks.append(CriterionCheck(criterion="Biomarkers", status="review", detail=f"Trial mentions {', '.join(trial_bms[:4])} — verify molecular testing"))
-                questions.append(f"Does my tumor testing match the biomarkers required ({', '.join(trial_bms[:3])})?")
-            else:
-                score += 8
-                checks.append(CriterionCheck(criterion="Biomarkers", status="review", detail="No specific biomarker restriction detected in summary"))
-        else:
-            score += 8
-            if trial_bms:
-                checks.append(CriterionCheck(criterion="Biomarkers", status="review", detail=f"Biomarker-related trial ({', '.join(trial_bms[:4])})"))
-                questions.append(f"Have I had biomarker testing for {', '.join(trial_bms[:3])}?")
-            else:
-                checks.append(CriterionCheck(criterion="Biomarkers", status="pass", detail="Open / non-biomarker-restricted screening"))
-
-        # 7. Stage, ECOG & Exclusion Keyword Review
+        # 5. Stage / Metastatic HARD GUARD
         inc_text = r["inclusion_text"] or ""
         exc_text = r["exclusion_text"] or ""
         elig_text = r["eligibility_raw"] or f"{inc_text}\n\n{exc_text}".strip()
+        title_is_meta = bool(METASTATIC_TITLE_RE.search(primary_blob))
+        title_is_early = bool(EARLY_TITLE_RE.search(primary_blob))
+        # Also detect generic "solid tumors" Phase 1/2 basket trials in title
+        is_solid_basket = bool(BASKET_TITLE_RE.search(title)) and len(conds) >= 2
+
         if stage_token:
             stage_label = profile.stage if (profile.stage or "").lower().startswith("stage") else f"Stage {profile.stage}"
             st_num = re.search(r"(iv|iii|ii|i|[1-4])", stage_token)
             stage_pat = re.compile(rf"\bstage\s*{re.escape(st_num.group(1))}\b" if st_num else re.escape(stage_token), re.I)
-            if stage_pat.search(elig_text + " " + (r["title"] or "")):
-                score += 6
+
+            if patient_is_early and (title_is_meta and not title_is_early):
+                score_cap = min(score_cap, 42)
+                hard_mismatch = True
+                checks.append(
+                    CriterionCheck(
+                        criterion="Stage",
+                        status="warn",
+                        detail=f"Trial targets metastatic/advanced disease — likely does NOT fit {stage_label}",
+                        evidence=_extract_snippet(primary_blob, METASTATIC_TITLE_RE),
+                    )
+                )
+            elif patient_is_early and is_solid_basket:
+                score_cap = min(score_cap, 46)
+                hard_mismatch = True
+                checks.append(
+                    CriterionCheck(
+                        criterion="Stage",
+                        status="warn",
+                        detail=f"Advanced solid-tumor basket study — verify whether {stage_label} is eligible",
+                    )
+                )
+            elif patient_is_metastatic and (title_is_early and not title_is_meta):
+                score_cap = min(score_cap, 45)
+                hard_mismatch = True
+                checks.append(
+                    CriterionCheck(
+                        criterion="Stage",
+                        status="warn",
+                        detail=f"Trial targets early-stage/localized disease — confirm whether {stage_label} is excluded",
+                        evidence=_extract_snippet(primary_blob, EARLY_TITLE_RE),
+                    )
+                )
+            elif stage_pat.search(primary_blob + " " + inc_text):
+                score += 10
                 checks.append(
                     CriterionCheck(
                         criterion="Stage",
@@ -253,61 +324,133 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                         evidence=_extract_snippet(inc_text or r["summary"] or "", stage_pat),
                     )
                 )
-            elif "metastatic" in stage_token and "metastatic" in (elig_text + " " + (r["title"] or "")).lower():
-                score += 5
-                checks.append(CriterionCheck(criterion="Stage", status="pass", detail="Protocol explicitly includes metastatic disease"))
+            elif patient_is_early and title_is_early:
+                score += 8
+                checks.append(CriterionCheck(criterion="Stage", status="pass", detail=f"Early-stage/curative protocol — verify {stage_label} specifically"))
+            elif patient_is_metastatic and title_is_meta:
+                score += 9
+                checks.append(CriterionCheck(criterion="Stage", status="pass", detail="Protocol explicitly targets metastatic/advanced disease"))
             else:
+                score += 3
                 checks.append(CriterionCheck(criterion="Stage", status="review", detail=f"Verify whether {stage_label} meets protocol criteria"))
 
+        # 6. Biomarker Alignment & HARD CONFLICT GUARD (checked on title + conditions + inclusion only!)
+        positive_bio_blob = f"{primary_blob} {inc_text[:2500]}"
+        detected_title_bms = [k for k, rx in BM_MATCH_RE.items() if rx.search(primary_blob)]
+
+        if patient_bms:
+            matched_bms = [
+                bm for bm in patient_bms
+                if (BM_MATCH_RE.get(bm) and BM_MATCH_RE[bm].search(positive_bio_blob))
+                or re.search(re.escape(bm.replace("+", "")), positive_bio_blob, re.I)
+            ]
+            # Explicit TNBC vs ER+/HR+/HER2+ receptor conflict in study title/conditions
+            tnbc_conflict = (
+                "TNBC" in patient_bms_upper
+                and bool(ER_HER2_POS_RE.search(primary_blob))
+                and not bool(TNBC_TITLE_RE.search(primary_blob))
+            )
+            if tnbc_conflict:
+                score_cap = min(score_cap, 38)
+                hard_mismatch = True
+                checks.append(
+                    CriterionCheck(
+                        criterion="Biomarkers",
+                        status="fail",
+                        detail="Receptor conflict: trial targets ER+/HR+/HER2+ disease, not TNBC",
+                        evidence=_extract_snippet(primary_blob, ER_HER2_POS_RE),
+                    )
+                )
+            elif matched_bms:
+                # Extra credit when biomarker is in the trial's primary title/conditions
+                in_title = any(
+                    (BM_MATCH_RE.get(bm) and BM_MATCH_RE[bm].search(primary_blob))
+                    for bm in matched_bms
+                )
+                score += 18 if in_title else 12
+                ev_pat = BM_MATCH_RE.get(matched_bms[0]) or re.compile(re.escape(matched_bms[0]), re.I)
+                checks.append(
+                    CriterionCheck(
+                        criterion="Biomarkers",
+                        status="pass",
+                        detail=f"Matches {', '.join(matched_bms)}",
+                        evidence=_extract_snippet(inc_text or primary_blob, ev_pat),
+                    )
+                )
+            else:
+                # Requested biomarker did NOT match — cap honestly below 50!
+                score_cap = min(score_cap, 48)
+                hard_mismatch = True
+                other_txt = f" (trial mentions {', '.join(detected_title_bms[:3])})" if detected_title_bms else ""
+                checks.append(
+                    CriterionCheck(
+                        criterion="Biomarkers",
+                        status="warn",
+                        detail=f"No confirmed match for {', '.join(patient_bms)}{other_txt}",
+                    )
+                )
+                questions.append(f"Does this study accept {', '.join(patient_bms)} tumors?")
+        else:
+            score += 8
+            if detected_title_bms:
+                checks.append(CriterionCheck(criterion="Biomarkers", status="review", detail=f"Mentions {', '.join(detected_title_bms[:3])} — verify molecular testing"))
+                questions.append(f"Have I had biomarker testing for {', '.join(detected_title_bms[:3])}?")
+            else:
+                checks.append(CriterionCheck(criterion="Biomarkers", status="pass", detail="No biomarker restriction specified"))
+
+        # 7. ECOG & Prior therapy check
         if profile.ecog is not None:
             ecog_m = re.search(r"ecog[^.\n]{0,40}?([0-4])\s*(?:or\s*less|[-–to]+\s*([0-4]))?", inc_text, re.I)
             if ecog_m:
                 max_ecog = int(ecog_m.group(2) or ecog_m.group(1))
                 if profile.ecog <= max_ecog:
                     score += 4
-                    checks.append(CriterionCheck(criterion="ECOG Status", status="pass", detail=f"ECOG {profile.ecog} within protocol threshold (<= {max_ecog})", evidence=ecog_m.group(0)[:100]))
+                    checks.append(CriterionCheck(criterion="ECOG", status="pass", detail=f"ECOG {profile.ecog} fits threshold (<= {max_ecog})", evidence=ecog_m.group(0)[:100]))
                 else:
-                    score -= 10
-                    checks.append(CriterionCheck(criterion="ECOG Status", status="warn", detail=f"ECOG {profile.ecog} may exceed protocol threshold (<= {max_ecog})", evidence=ecog_m.group(0)[:100]))
+                    score_cap = min(score_cap, 48)
+                    hard_mismatch = True
+                    checks.append(CriterionCheck(criterion="ECOG", status="warn", detail=f"ECOG {profile.ecog} may exceed limit (<= {max_ecog})", evidence=ecog_m.group(0)[:100]))
 
-        # Flag prior treatment mentions & safety exclusions
         if prior_tx_lower and exc_text:
             for tx in prior_tx_lower:
                 if f"prior {tx}" in exc_text.lower():
+                    score_cap = min(score_cap, 52)
                     checks.append(
                         CriterionCheck(
-                            criterion="Prior Therapy",
+                            criterion="Prior therapy",
                             status="warn",
-                            detail=f"Exclusion criteria mention prior '{tx}' — confirm eligibility carefully",
+                            detail=f"Exclusions mention prior '{tx}' — review with oncologist",
                             evidence=_extract_snippet(exc_text, re.compile(re.escape(tx), re.I)),
                         )
                     )
-                    score -= 6
                     questions.append(f"Does my prior {tx} treatment exclude me from {nid}?")
                     break
 
-        for label, rx, q_text in EXCLUSION_FLAGS:
-            if rx.search(exc_text) and len(questions) < 4:
+        for _, rx, q_text in EXCLUSION_FLAGS:
+            if rx.search(exc_text) and len(questions) < 3:
                 questions.append(q_text)
                 break
-
         if not questions:
-            questions.append(f"Could you check whether {nid} is actively enrolling at the nearest site?")
+            questions.append(f"Is {nid} currently accepting new patients at the nearest site?")
 
-        # Exclude definite age/sex mismatches unless user asks broadly
-        if any(c.status == "fail" for c in checks):
-            continue
+        # Hide outright receptor-conflict fails unless nothing else exists; cap any hard mismatch < 50
+        final_score = max(15, min(score_cap, score))
+        fit = (
+            "strong_match" if (final_score >= 76 and not hard_mismatch)
+            else ("possible_match" if (final_score >= 55 and not hard_mismatch) else "needs_review")
+        )
 
-        clamped = max(10, min(99, score))
-        fit = "strong_match" if clamped >= 76 else ("possible_match" if clamped >= 56 else "needs_review")
+        # Clean displayed categories using primary cancer check (avoids 'all' -> Leukemia bug)
+        clean_cats = [k.title() for k, rx in CANCER_PRIMARY_RE.items() if rx.search(primary_blob)]
+        clean_bms = [k for k, rx in BM_MATCH_RE.items() if rx.search(positive_bio_blob)]
 
         card = TrialSummaryCard(
             nct_id=nid,
-            title=r["title"],
+            title=title,
             status=r["status"],
             phase=r["phase_display"] or "N/A",
-            cancer_categories=cats,
-            biomarkers=trial_bms,
+            cancer_categories=clean_cats or json.loads(r["cancer_categories"] or "[]"),
+            biomarkers=clean_bms,
             has_de_site=has_de,
             de_counties=json.loads(r["de_counties"] or "[]"),
             states=json.loads(r["states"] or "[]"),
@@ -317,27 +460,36 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
             enrollment=r["enrollment"] or 0,
             last_updated=r["last_updated"] or "",
             is_pediatric=is_ped,
-            score=clamped / 100.0,
+            score=final_score / 100.0,
             url=f"https://clinicaltrials.gov/study/{nid}",
         )
         results.append(
             MatchedTrial(
                 trial=card,
-                match_score=clamped,
+                match_score=final_score,
                 overall_fit=fit,
                 checks=checks,
-                questions_for_doctor=questions[:4],
+                questions_for_doctor=questions[:3],
             )
         )
 
-    results.sort(key=lambda m: (-m.match_score, -(1 if m.trial.has_de_site else 0), m.trial.distance_miles or 999))
+    # Sort: strong_match -> possible_match -> needs_review, then score, DE site, distance
+    tier_order = {"strong_match": 0, "possible_match": 1, "needs_review": 2}
+    results.sort(
+        key=lambda m: (
+            tier_order[m.overall_fit],
+            -m.match_score,
+            -(1 if m.trial.has_de_site else 0),
+            m.trial.distance_miles if m.trial.distance_miles is not None else 999,
+        )
+    )
 
     return MatchResponse(
         profile_summary=profile.model_dump(),
         total_candidates_screened=screened,
         matches=results[: profile.limit],
         disclaimer=(
-            "This pre-screening tool checks protocol metadata and keyword criteria only — it is NOT a clinical "
-            "eligibility determination. Bring these NCT IDs and questions to your oncologist or trial coordinator."
+            "Pre-screening checks protocol titles, metadata, and inclusion/exclusion text — it is NOT a clinical "
+            "eligibility decision. Confirm every criterion with your oncology team or study coordinator."
         ),
     )

@@ -31,28 +31,29 @@ function CheckIcon({ status }) {
   return <HelpCircle className="w-3.5 h-3.5 text-[#0d5c63] shrink-0 mt-0.5" />
 }
 
-function MatchScoreBadge({ score }) {
+function MatchScoreBadge({ score, tier }) {
   const cls =
-    score >= 76
+    score >= 76 && tier !== 'needs_review'
       ? 'bg-[#eaf4ef] text-[#1f6f4a] border-[#b9dccb]'
-      : score >= 56
+      : score >= 50 && tier !== 'needs_review'
       ? 'bg-[#e6f1f1] text-[#0d5c63] border-[#b6d6d8]'
       : 'bg-[#fbf3e3] text-[#8c5a13] border-[#e8cfa0]'
+  const label = tier === 'needs_review' || score < 50 ? 'review' : 'fit'
   return (
     <div className={`shrink-0 rounded-md border px-2.5 py-1.5 text-center min-w-[54px] ${cls}`}>
       <div className="mono text-[15px] font-semibold leading-none">{score}</div>
-      <div className="text-[9.5px] uppercase tracking-wide mt-0.5 opacity-80">fit</div>
+      <div className="text-[9.5px] uppercase tracking-wide mt-0.5 opacity-80">{label}</div>
     </div>
   )
 }
 
 export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
   const [cancerType, setCancerType] = useState('Breast')
-  const [stage, setStage] = useState('Stage II')
-  const [biomarkers, setBiomarkers] = useState(['TNBC'])
-  const [age, setAge] = useState('54')
-  const [sex, setSex] = useState('FEMALE')
-  const [ecog, setEcog] = useState('1')
+  const [stage, setStage] = useState('Not sure')
+  const [biomarkers, setBiomarkers] = useState([])
+  const [age, setAge] = useState('')
+  const [sex, setSex] = useState('ALL')
+  const [ecog, setEcog] = useState('')
   const [priorTx, setPriorTx] = useState([])
   const [zipCode, setZipCode] = useState('19713')
   const [maxMiles, setMaxMiles] = useState(60)
@@ -62,6 +63,21 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+
+  const loadDemoExample = () => {
+    setCancerType('Breast')
+    setStage('Stage II')
+    setBiomarkers(['TNBC'])
+    setAge('54')
+    setSex('FEMALE')
+    setEcog('1')
+    setPriorTx([])
+    setZipCode('19713')
+    setMaxMiles(60)
+    setDeOnly(false)
+    setIncludeActive(false)
+    setResult(null)
+  }
 
   const toggleItem = (list, setter, val) => {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val])
@@ -80,7 +96,7 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
         sex,
         ecog: ecog !== '' ? Number(ecog) : null,
         prior_treatments: priorTx,
-        zip_code: zipCode || '19713',
+        zip_code: zipCode.trim() || '19713',
         max_miles: Number(maxMiles),
         de_only: deOnly,
         include_active_not_recruiting: includeActive,
@@ -100,11 +116,20 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
         {/* Compact Intake Form (fits comfortably above the fold at 1280x712) */}
         <form onSubmit={runMatch} className="lg:col-span-4 surface-card rounded-lg p-5 space-y-3.5 h-fit no-print">
           <div>
-            <h1 className="font-editorial text-[22px] font-semibold text-[#182026] leading-tight">
-              Eligibility check
-            </h1>
+            <div className="flex items-start justify-between gap-2">
+              <h1 className="font-editorial text-[22px] font-semibold text-[#182026] leading-tight">
+                Eligibility check
+              </h1>
+              <button
+                type="button"
+                onClick={loadDemoExample}
+                className="text-[11px] font-medium text-[#0d5c63] hover:underline whitespace-nowrap pt-1.5 cursor-pointer"
+              >
+                Load example
+              </button>
+            </div>
             <p className="text-[12.5px] text-[#5a6672] mt-1 leading-snug">
-              Compare basic details against recruiting study protocols in Delaware and nearby states.
+              Compare your details against recruiting study protocols. Nothing you enter here is saved on our server.
             </p>
           </div>
 
@@ -307,7 +332,7 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
                   return (
                     <article key={m.trial.nct_id} className="surface-card rounded-lg p-4 sm:p-5 space-y-3 print-card animate-fade-up">
                       <div className="flex items-start gap-3.5">
-                        <MatchScoreBadge score={m.match_score} />
+                        <MatchScoreBadge score={m.match_score} tier={m.overall_fit} />
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 mb-1">
                             <button

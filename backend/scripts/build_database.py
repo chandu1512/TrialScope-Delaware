@@ -73,7 +73,7 @@ CANCER_CATEGORIES: dict[str, re.Pattern[str]] = {
     "Melanoma": re.compile(r"\bmelanoma\b|\bcutaneous\b|\bbasal cell\b|\bskin cancer\b", re.I),
     "Pancreatic": re.compile(r"\bpancrea\w*\b|\bpdac\b", re.I),
     "Ovarian": re.compile(r"\bovari\w*\b|\bfallopian\b|\bperitoneal\b", re.I),
-    "Leukemia": re.compile(r"\bleukemi\w*\b|\baml\b|\ball\b|\bcll\b|\bcml\b", re.I),
+    "Leukemia": re.compile(r"(?i:\bleukemi\w*\b|\baml\b|\bcll\b|\bcml\b)|\bALL\b"),
     "Lymphoma": re.compile(r"\blymphoma\b|\bhodgkin\b|\bdlbcl\b|\bmyeloma\b", re.I),
     "Bladder": re.compile(r"\bbladder\b|\burothelial\b", re.I),
     "Kidney": re.compile(r"\bkidney\b|\brenal cell\b|\brcc\b", re.I),

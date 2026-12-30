@@ -14,13 +14,31 @@ const TABS = [
   { id: 'evals', label: 'How It Works' },
 ]
 
+const VALID_TABS = new Set(TABS.map((t) => t.id))
+
+function readInitialParams() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const rawTab = params.get('tab') || ''
+    const rawTrial = (params.get('trial') || '').toUpperCase().trim()
+    return {
+      tab: VALID_TABS.has(rawTab) ? rawTab : 'navigator',
+      trial: /^NCT\d{8}$/.test(rawTrial) ? rawTrial : null,
+    }
+  } catch {
+    return { tab: 'navigator', trial: null }
+  }
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('navigator')
+  const initial = useMemo(() => readInitialParams(), [])
+  const [activeTab, setActiveTab] = useState(initial.tab)
   const [stats, setStats] = useState(null)
   const [evals, setEvals] = useState(null)
   const [apiOnline, setApiOnline] = useState(null)
-  const [drawerNctId, setDrawerNctId] = useState(null)
+  const [drawerNctId, setDrawerNctId] = useState(initial.trial)
   const [showSaved, setShowSaved] = useState(false)
+  const [showAbout, setShowAbout] = useState(false)
   const [savedTrials, setSavedTrials] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('trialscope_saved') || '[]')
@@ -28,6 +46,19 @@ export default function App() {
       return []
     }
   })
+
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href)
+      if (activeTab === 'navigator') url.searchParams.delete('tab')
+      else url.searchParams.set('tab', activeTab)
+      if (drawerNctId) url.searchParams.set('trial', drawerNctId)
+      else url.searchParams.delete('trial')
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+    } catch {
+      // ignore URL sync errors
+    }
+  }, [activeTab, drawerNctId])
 
   useEffect(() => {
     api
@@ -176,7 +207,17 @@ export default function App() {
         className="no-print shrink-0 border-t px-4 py-2 text-center text-[11px] text-[#66727f]"
         style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
       >
-        For informational research only — not medical advice. Always discuss trial options with your oncologist. Data from ClinicalTrials.gov, PubMed, openFDA, and NCI/CDC.
+        <span>
+          For informational research only — not medical advice. Always discuss trial options with your oncologist. Data from ClinicalTrials.gov, PubMed, openFDA, and NCI/CDC.
+        </span>
+        {' · '}
+        <button
+          type="button"
+          onClick={() => setShowAbout(true)}
+          className="text-[#0d5c63] hover:underline font-medium cursor-pointer"
+        >
+          About &amp; Privacy
+        </button>
       </footer>
 
       {/* Trial Detail Slide-over Drawer */}
@@ -187,6 +228,64 @@ export default function App() {
         isSaved={drawerNctId ? savedIds.has(drawerNctId) : false}
         onToggleSave={handleToggleSave}
       />
+
+      {/* About & Privacy Modal */}
+      {showAbout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print">
+          <div className="absolute inset-0 bg-[#182026]/35 backdrop-blur-[1px]" onClick={() => setShowAbout(false)} />
+          <div
+            className="relative z-10 w-full max-w-lg rounded-lg border p-5 space-y-4 max-h-[85vh] overflow-y-auto"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)', boxShadow: 'var(--shadow-sm)' }}
+          >
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+              <h3 className="font-editorial text-xl font-semibold text-[#182026]">
+                About &amp; Privacy
+              </h3>
+              <button onClick={() => setShowAbout(false)} className="text-[#66727f] hover:text-[#182026] cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-[13px] text-[#43505c] leading-relaxed">
+              <div>
+                <h4 className="font-semibold text-[#182026] mb-1">Privacy</h4>
+                <p>
+                  TrialScope Delaware does <strong className="font-medium text-[#182026]">not</strong> store, save, or log any health details, eligibility inputs, ZIP codes, or questions on the server. Queries are processed in memory only to return cited public records. Your saved trial shortlist stays exclusively in your own browser&apos;s local storage.
+                </p>
+              </div>
+
+              <div>
+                <h4 className="font-semibold text-[#182026] mb-1">Public data sources</h4>
+                <ul className="list-disc list-inside space-y-0.5 text-[12.5px]">
+                  <li>ClinicalTrials.gov API v2 (oncology studies in DE, PA, MD, NJ)</li>
+                  <li>PubMed / NCBI E-Utilities (peer-reviewed research summaries)</li>
+                  <li>openFDA Drug Labels &amp; FAERS (reports do not prove causation)</li>
+                  <li>NCI &amp; CDC State Cancer Profiles (Delaware county rates)</li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 className="font-semibold text-[#182026] mb-1">Verification &amp; limitations</h4>
+                <p className="text-[12.5px]">
+                  Every inline citation ID (NCT, PMID, FDA, DE-SCP) is checked against the retrieved records before display, and right-rail trial cards are synced directly to the trials cited in the answer. Eligibility scores are screening aids only — always confirm final criteria, costs, and enrollment status with the study team and your oncologist.
+                </p>
+              </div>
+
+              <div className="pt-2 border-t text-[12px] text-[#66727f]" style={{ borderColor: 'var(--border)' }}>
+                Built by <span className="font-medium text-[#182026]">Chandra Darapaneni</span> (M.S., University of Delaware).{' '}
+                <a
+                  href="https://github.com/chandu1512/TrialScope-Delaware"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[#0d5c63] hover:underline inline-flex items-center gap-0.5"
+                >
+                  Source code <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Saved Shortlist Modal */}
       {showSaved && (

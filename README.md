@@ -15,28 +15,28 @@ Built by **Chandra Darapaneni** (M.S., University of Delaware).
 | **4-Source Verified Corpus** | **10,980** ClinicalTrials.gov v2 oncology trials (**1,107** in Delaware, **167** recruiting), **937** deduplicated PubMed papers, **20** structured openFDA oncology drug labels + **FAERS** adverse event counts, and **250** NCI/CDC Delaware county cancer statistics records → **25,790 semantic chunks**. |
 | **Hybrid RRF Retrieval Engine** | Fuses **SQLite FTS5 BM25** (porter stemming + exact NCT/drug/biomarker match), **45k Bigram TF-IDF Cosine**, and **128-dim LSA Dense Vectors** via **Reciprocal Rank Fusion** + oncology synonym expansion (`TNBC`, `NSCLC`, `Keytruda`, `Enhertu`, `Helen F. Graham`, `Nemours`, etc.) + clinical metadata reranking. |
 | **Hard Pre-Filters & Geo Distance** | Offline Haversine mileage from any DE/PA/MD/NJ ZIP code, recruiting status, Delaware-only toggle, county tagging (`New Castle`, `Kent`, `Sussex`), cancer category, biomarker, and pediatric flag. |
-| **Structured Eligibility Matcher** | Guided patient profile (cancer type, stage, biomarkers, age, sex, ECOG, prior therapies, radius) → ranked recruiting trials with a **criterion-by-criterion checklist** quoting exact protocol text + **printable Oncologist Visit Brief**. |
-| **Post-Generation Citation Verifier** | Every `[NCT...]`, `[PMID:...]`, `[FDA:...]`, and `[DE-SCP:...]` citation in answers is regex-verified against retrieved context; hallucinated/unverified IDs are flagged automatically. |
-| **Zero-Cost LLM Fallback Chain** | Uses **Groq (`llama-3.3-70b-versatile`)** free tier → **Google Gemini (`gemini-2.5-flash`)** free tier → **Grounded Extractive Synthesis** when no API key is configured (so the demo never breaks). |
-| **Automated CI & RAG Benchmark** | 30-case golden evaluation suite (`backend/evals/run_evals.py`) measuring **Recall@5, Recall@10, MRR, NDCG@5, Citation Precision, and p50/p95 Latency**, displayed live inside the app's **Architecture & Evals** tab. |
-| **Live Verification & Weekly Sync** | Slide-over Trial Detail Drawer includes a live **ClinicalTrials.gov v2 status & contact refresh** proxy (`/api/trials/{nct_id}/live`), plus a scheduled **GitHub Actions** cron (`sync-data.yml`) refreshing openFDA and NCI/CDC data every Monday. |
+| **Structured Eligibility Matcher** | Guided patient profile (cancer type, stage, biomarkers, age, sex, ECOG, prior therapies, radius) → ranked recruiting trials with **hard mismatch guards** (primary cancer, early vs. metastatic/basket, receptor conflicts capped `< 50` / `needs_review`) + protocol quotes + **printable Oncologist Visit Brief**. |
+| **Post-Generation Citation Verifier** | Every `[NCT...]`, `[PMID:...]`, `[FDA:...]`, and `[DE-SCP:...]` citation is verified against retrieved context. Answer, citation chips, and right-rail trial cards share a single verified source list and exact standardized site names; ungrounded `"free / no charge"` cost claims are blocked automatically. |
+| **Zero-Cost LLM Fallback Chain** | Uses **Groq (`openai/gpt-oss-120b` → `openai/gpt-oss-20b`)** free tier → **Google Gemini (`gemini-2.5-flash`)** free tier → **Grounded Extractive Synthesis** when no API key is configured. |
+| **Automated CI & RAG Benchmark** | 30-case strict evaluation suite (`backend/evals/run_evals.py`) requiring exact source IDs, primary-cancer titles, and DE-site matches where specified — measuring **Recall@5, Recall@10, MRR, NDCG@5, Citation Precision, and p50/p95 Latency**, synced live to the homepage and **How It Works** tab. |
+| **Live Verification & Weekly Sync** | Slide-over Trial Detail Drawer includes URL deep links (`?tab=...`, `?trial=NCT...`) and a live **ClinicalTrials.gov v2 status & contact refresh** proxy (`/api/trials/{nct_id}/live`), plus a scheduled **GitHub Actions** cron (`sync-data.yml`) refreshing openFDA and NCI/CDC data every Monday. |
 
 ---
 
 ## Automated Evaluation Scorecard
 
-Run locally or in CI with `python3 backend/evals/run_evals.py`:
+Run locally or in CI with `VECTOR_INDEX_DIR=/tmp/no_vec_dir python3 backend/evals/run_evals.py` (serverless FTS5 + clinical metadata rerank mode, matching live Vercel production):
 
-| Metric | Result (30 Cases) |
+| Metric | Result (30 Strict Cases) |
 |---|---|
-| **Recall@5** | **96.7%** (`0.967`) |
-| **Recall@10** | **96.7%** (`0.967`) |
-| **MRR** | **0.950** |
-| **NDCG@5** | **0.933** |
+| **Recall@5** | **100%** (`30 / 30`) |
+| **Recall@10** | **100%** (`30 / 30`) |
+| **MRR** | **0.961** |
+| **NDCG@5** | **0.945** |
 | **Citation Verification Precision** | **100%** (`1.000`) |
-| **Retrieval Latency (p50 / p95)** | **37.8 ms / 58.5 ms** |
+| **Retrieval Latency (p50 / p95)** | **22.5 ms / 36.3 ms** |
 
-*Category Recall@5:* DE Trials `1.00` · Biomarkers `1.00` · FDA Safety `1.00` · PubMed Research `1.00` · Exact NCT ID `1.00` · DE Epidemiology `0.80` *(improved from `0.60` → `0.80` after eval-driven intent tuning for DE disparity & treatment-center queries).*
+*Category Recall@5:* DE Trials `1.00` (MRR `1.00`) · Biomarkers `1.00` (MRR `1.00`) · DE Epidemiology `1.00` (MRR `1.00`) · Exact NCT ID `1.00` (MRR `1.00`) · FDA Safety `1.00` (MRR `0.89`) · PubMed Research `1.00` (MRR `0.88`).
 
 ---
 
