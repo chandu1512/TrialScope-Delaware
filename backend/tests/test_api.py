@@ -133,12 +133,19 @@ def test_eligibility_hard_guards_tnbc_stage_ii():
     assert r.status_code == 200
     matches = r.json()["matches"]
     assert len(matches) > 0
-    forbidden_high = {"NCT04468061", "NCT06876714", "NCT05879926", "NCT05720117"}
+    forbidden_high = {
+        "NCT04468061", "NCT06876714", "NCT05879926", "NCT05720117",  # metastatic / HER2+ / ER+ / solid basket
+        "NCT05812807", "NCT05633654", "NCT06393374", "NCT04434040",  # pCR / residual disease after chemo
+        "NCT06841354", "NCT03971409", "NCT04314401",                 # metastatic / biobank
+    }
     for m in matches:
         nid = m["trial"]["nct_id"]
         if nid in forbidden_high:
             assert m["match_score"] < 50, f"{nid} should be capped <50, got {m['match_score']}"
             assert m["overall_fit"] == "needs_review"
+    # Top match should be the genuine untreated early-stage TNBC trial in DE (NCT05929768)
+    assert matches[0]["trial"]["nct_id"] == "NCT05929768"
+    assert matches[0]["overall_fit"] == "strong_match"
     # No bogus Leukemia tag on top breast cancer matches
     assert "Leukemia" not in matches[0]["trial"]["cancer_categories"]
 

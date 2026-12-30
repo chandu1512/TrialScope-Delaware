@@ -485,13 +485,13 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
                     style={{ borderColor: 'var(--border)' }}
                   >
                     <div className="px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-                      <div className="text-[10.5px] text-[#66727f]">Recall@5</div>
+                      <div className="text-[10.5px] text-[#66727f]">Retrieval Recall@5</div>
                       <div className="mono text-[16px] font-semibold text-[#1f6f4a] leading-tight">
                         {recallPct}
                       </div>
                       {hit5 !== null && (
                         <div className="text-[10.5px] text-[#5a6672] mt-0.5">
-                          {hit5} of {total} top 5
+                          source in top 5 ({hit5}/{total})
                         </div>
                       )}
                     </div>

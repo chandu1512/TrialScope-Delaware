@@ -107,16 +107,23 @@ export default function EvalsTab({ stats }) {
           const fmtPct = (v) => `${(v * 100).toFixed(1).replace(/\.0$/, '')}%`
           return (
           <>
+            <div
+              className="rounded-md border px-4 py-2.5 text-[12px] text-[#43505c] leading-relaxed"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
+            >
+              <strong className="font-semibold text-[#182026]">What this measures (and does not):</strong>{' '}
+              These {evals.total_cases} curated queries test <strong className="font-medium text-[#182026]">source retrieval</strong> (whether an expected trial, paper, FDA label, or Delaware dataset appears in the top 5 results) and inline citation ID matching. They do <strong className="font-medium text-[#182026]">not</strong> measure end-to-end clinical answer accuracy or patient eligibility validity.
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <StatBlock
-                label="Recall@5"
+                label="Retrieval Recall@5"
                 value={fmtPct(evals.metrics.recall_at_5)}
-                note={hit5 !== null ? `${hit5} of ${evals.total_cases} top 5` : undefined}
+                note={hit5 !== null ? `source in top 5 (${hit5}/${evals.total_cases})` : undefined}
               />
               <StatBlock
-                label="Recall@10"
+                label="Retrieval Recall@10"
                 value={fmtPct(evals.metrics.recall_at_10)}
-                note={hit10 !== null ? `${hit10} of ${evals.total_cases} top 10` : undefined}
+                note={hit10 !== null ? `source in top 10 (${hit10}/${evals.total_cases})` : undefined}
               />
               <StatBlock label="MRR" value={evals.metrics.mrr.toFixed(3)} />
               <StatBlock label="NDCG@5" value={evals.metrics.ndcg_at_5.toFixed(3)} />

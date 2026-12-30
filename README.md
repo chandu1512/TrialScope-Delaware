@@ -27,14 +27,16 @@ Built by **Chandra Darapaneni** (M.S., University of Delaware).
 
 Run locally or in CI with `VECTOR_INDEX_DIR=/tmp/no_vec_dir python3 backend/evals/run_evals.py` (serverless FTS5 + clinical metadata rerank mode, matching live Vercel production):
 
-| Metric | Result (30 Strict Cases) |
+| Metric | Result (30 Curated Queries) |
 |---|---|
-| **Recall@5** | **100%** (`30 / 30`) |
-| **Recall@10** | **100%** (`30 / 30`) |
+| **Retrieval Recall@5** *(source in top 5)* | **100%** (`30 / 30`) |
+| **Retrieval Recall@10** *(source in top 10)* | **100%** (`30 / 30`) |
 | **MRR** | **0.961** |
 | **NDCG@5** | **0.945** |
 | **Citation Verification Precision** | **100%** (`1.000`) |
-| **Retrieval Latency (p50 / p95)** | **22.5 ms / 36.3 ms** |
+| **Retrieval Latency (p50 / p95)** | **29.1 ms / 59.4 ms** |
+
+*Scope note:* These 30 curated queries measure **source retrieval** (whether an expected record appears in the top 5 results) and inline citation ID matching — **not** end-to-end clinical answer accuracy or patient eligibility validation.
 
 *Category Recall@5:* DE Trials `1.00` (MRR `1.00`) · Biomarkers `1.00` (MRR `1.00`) · DE Epidemiology `1.00` (MRR `1.00`) · Exact NCT ID `1.00` (MRR `1.00`) · FDA Safety `1.00` (MRR `0.89`) · PubMed Research `1.00` (MRR `0.88`).
 

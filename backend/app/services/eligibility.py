@@ -64,7 +64,31 @@ BM_MATCH_RE: dict[str, re.Pattern[str]] = {
 }
 
 METASTATIC_TITLE_RE = re.compile(
-    r"\bmetastatic\b|\bstage\s*(?:iv|4)\b|\badvanced solid\b|\bunresectable\b|\brelapsed\s*/\s*refractory\b|\badvanced or metastatic\b|\badvanced\b",
+    r"(?<!non-)(?<!non )\bmetastatic\b|\bstage\s*(?:iv|4)\b|\badvanced solid\b|\bunresectable\b|\brelapsed\s*/\s*refractory\b|\badvanced or metastatic\b|\bcannot be treated with curative intent\b|\badvanced\s+(?:triple[- ]negative|tnbc|breast|lung|nsclc|sclc|colorectal|prostate|pancreatic|ovarian|melanoma|liver|hcc)\b",
+    re.I,
+)
+DEEP_METASTATIC_RE = re.compile(
+    r"(?<!non-)(?<!non )\b(?:locally recurrent unresectable or metastatic|stage\s*(?:iv|4)\s+invasive|stage\s*(?:iv|4)\s+(?:breast|lung|colorectal|prostate|tnbc)|cannot be treated with curative intent|distant metastas[ei]s\s+present|has spread to other parts|advanced\s+(?:triple[- ]negative|tnbc|breast|lung|nsclc|sclc|disease|malignancy)|unresectable,?\s*recurrent|metastatic\s+(?:triple[- ]negative|tnbc|breast|lung|nsclc|sclc|disease|cancer))\b",
+    re.I,
+)
+PRIOR_TX_REQUIRED_RE = re.compile(
+    r"\b(?:"
+    r"pathologic(?:al)?\s+complete\s+response|"
+    r"did\s+not\s+achieve\s+pcr|"
+    r"who\s+(?:had|achieved|did\s+not\s+achieve)\s+(?:a\s+)?(?:pathologic(?:al)?\s+complete\s+response|pcr)|"
+    r"residual\s+invasive\s+(?:breast|triple|tnbc|disease|cancer)|"
+    r"residual\s+(?:disease|cancer)\s+(?:in\s+the\s+breast|after\s+(?:surgery|neoadjuvant|preoperative))|"
+    r"exceptional\s+responders?\s+to\s+neoadjuvant|"
+    r"(?:following|after)\s+(?:surgery\s+and\s+)?(?:neoadjuvant|preoperative)\s+(?:chemotherapy|systemic\s+therapy|therapy)|"
+    r"completed\s+(?:prior\s+|standard\s+)?(?:therapy|chemotherapy|treatment)\s+for\s+primary|"
+    r"progressed\s+(?:after|on|following)\s+(?:at\s+least\s+one|>=?\s*1|prior)|"
+    r"(?:must\s+have\s+received|received)\s+at\s+least\s+(?:one|1|two|2)\s+prior|"
+    r"given\s+after\s+surgery\b"
+    r")\b",
+    re.I,
+)
+NON_TX_STUDY_RE = re.compile(
+    r"\b(?:biobank|tissue\s+(?:and\s+blood\s+)?samples?|case[- ]control|observational\s+(?:study|case)|surveillance\s+markers|liquid\s+biopsy|molecular\s+residual\s+disease\s+detection|collects\s+(?:multiple\s+)?(?:tissue|blood)|cross[- ]sectional\s+study)\b",
     re.I,
 )
 EARLY_TITLE_RE = re.compile(
@@ -78,10 +102,21 @@ BASKET_TITLE_RE = re.compile(
 
 # Mutually exclusive breast receptor conflicts
 ER_HER2_POS_RE = re.compile(
-    r"\ber[- ]?positive\b|\ber\+|\bhr[- ]?positive\b|\bhr\+|\bhormone[- ]receptor[- ]positive\b|\bhormone[- ]sensitive\b|\bendocrine therapy\b|\bher[- ]?2[- ]?positive\b|\bher[- ]?2\+",
+    r"\ber[- ]?positive\b|\ber\+|\ber\+her2[- ]|\bhr[- ]?positive\b|\bhr\+|\bhormone[- ]receptor[- ]positive\b|\bhormone[- ]sensitive\b|\bendocrine therapy\b|\bher[- ]?2[- ]?positive\b|\bher[- ]?2\+",
     re.I,
 )
 TNBC_TITLE_RE = re.compile(r"\btriple[- ]negative\b|\btnbc\b", re.I)
+
+
+def _positive_protocol_match(text: str, pattern: re.Pattern[str]) -> re.Match[str] | None:
+    """Find first match NOT immediately negated (e.g. skip 'no evidence of metastatic', 'non-metastatic')."""
+    neg_rx = re.compile(r"\b(?:no|not|without|non|never|no\s+evidence\s+of|absence\s+of|exclude[sd]?|free\s+of)\s*[- ]?\s*$", re.I)
+    for m in pattern.finditer(text or ""):
+        prefix = (text or "")[max(0, m.start() - 32) : m.start()]
+        if neg_rx.search(prefix):
+            continue
+        return m
+    return None
 
 EXCLUSION_FLAGS: list[tuple[str, re.Pattern[str], str]] = [
     (
@@ -296,29 +331,55 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
         score += 6
         checks.append(CriterionCheck(criterion="Sex", status="pass", detail=f"Eligibility: {trial_sex}"))
 
-        # 5. Stage / Metastatic HARD GUARD
+        # 5. Stage / Metastatic / Prior-Treatment (pCR, residual) / Observational HARD GATES
         inc_text = r["inclusion_text"] or ""
         exc_text = r["exclusion_text"] or ""
+        summary_text = r["summary"] or ""
+        study_type = (r["study_type"] or "").upper()
         elig_text = r["eligibility_raw"] or f"{inc_text}\n\n{exc_text}".strip()
-        title_is_meta = bool(METASTATIC_TITLE_RE.search(primary_blob))
-        title_is_early = bool(EARLY_TITLE_RE.search(primary_blob))
-        # Also detect generic "solid tumors" Phase 1/2 basket trials in title
-        is_solid_basket = bool(BASKET_TITLE_RE.search(title)) and len(conds) >= 2
+        deep_stage_blob = f"{primary_blob}\n{summary_text[:700]}\n{inc_text[:1200]}"
+        prior_req_blob = f"{title}\n{summary_text[:600]}\n{inc_text[:1600]}"
+        non_tx_blob = f"{title}\n{summary_text[:450]}"
 
+        title_is_meta = bool(_positive_protocol_match(primary_blob, METASTATIC_TITLE_RE))
+        deep_meta_match = _positive_protocol_match(deep_stage_blob, DEEP_METASTATIC_RE)
+        title_is_early = bool(EARLY_TITLE_RE.search(primary_blob))
+        is_solid_basket = bool(BASKET_TITLE_RE.search(title)) and len(conds) >= 2
+        is_observational = (study_type == "OBSERVATIONAL") or bool(NON_TX_STUDY_RE.search(non_tx_blob))
+
+        # 5a. Observational / Biobank / Tissue-collection / Surveillance gate
+        if is_observational:
+            score_cap = min(score_cap, 48)
+            hard_mismatch = True
+            checks.append(
+                CriterionCheck(
+                    criterion="Study type",
+                    status="warn",
+                    detail="Observational, biobank, or monitoring study — not a drug treatment trial",
+                    evidence=_extract_snippet(non_tx_blob, NON_TX_STUDY_RE),
+                )
+            )
+
+        # 5b. Stage & Deep Metastatic HARD GATE (checks title, summary, AND inclusion criteria)
         if stage_token:
             stage_label = profile.stage if (profile.stage or "").lower().startswith("stage") else f"Stage {profile.stage}"
             st_num = re.search(r"(iv|iii|ii|i|[1-4])", stage_token)
             stage_pat = re.compile(rf"\bstage\s*{re.escape(st_num.group(1))}\b" if st_num else re.escape(stage_token), re.I)
 
-            if patient_is_early and (title_is_meta and not title_is_early):
-                score_cap = min(score_cap, 42)
+            if patient_is_early and (title_is_meta or deep_meta_match):
+                score_cap = min(score_cap, 40)
                 hard_mismatch = True
+                ev_text = (
+                    _extract_snippet(primary_blob, METASTATIC_TITLE_RE)
+                    if title_is_meta
+                    else _extract_snippet(deep_stage_blob, DEEP_METASTATIC_RE)
+                )
                 checks.append(
                     CriterionCheck(
                         criterion="Stage",
-                        status="warn",
-                        detail=f"Trial targets metastatic/advanced disease — likely does NOT fit {stage_label}",
-                        evidence=_extract_snippet(primary_blob, METASTATIC_TITLE_RE),
+                        status="fail",
+                        detail=f"Trial targets metastatic, unresectable, or advanced disease — does NOT fit {stage_label}",
+                        evidence=ev_text,
                     )
                 )
             elif patient_is_early and is_solid_basket:
@@ -331,7 +392,7 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                         detail=f"Advanced solid-tumor basket study — verify whether {stage_label} is eligible",
                     )
                 )
-            elif patient_is_metastatic and (title_is_early and not title_is_meta):
+            elif patient_is_metastatic and (title_is_early and not title_is_meta and not deep_meta_match):
                 score_cap = min(score_cap, 45)
                 hard_mismatch = True
                 checks.append(
@@ -349,21 +410,37 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                         criterion="Stage",
                         status="pass",
                         detail=f"{stage_label} referenced in protocol",
-                        evidence=_extract_snippet(inc_text or r["summary"] or "", stage_pat),
+                        evidence=_extract_snippet(inc_text or summary_text, stage_pat),
                     )
                 )
             elif patient_is_early and title_is_early:
                 score += 8
                 checks.append(CriterionCheck(criterion="Stage", status="pass", detail=f"Early-stage/curative protocol — verify {stage_label} specifically"))
-            elif patient_is_metastatic and title_is_meta:
+            elif patient_is_metastatic and (title_is_meta or deep_meta_match):
                 score += 9
                 checks.append(CriterionCheck(criterion="Stage", status="pass", detail="Protocol explicitly targets metastatic/advanced disease"))
             else:
                 score += 3
                 checks.append(CriterionCheck(criterion="Stage", status="review", detail=f"Verify whether {stage_label} meets protocol criteria"))
 
-        # 6. Biomarker Alignment & HARD CONFLICT GUARD (checked on title + conditions + inclusion only!)
+        # 5c. Prior-treatment / pCR / Residual-disease / Post-neoadjuvant HARD GATE
+        if not prior_tx_lower:
+            prior_req_hit = _positive_protocol_match(prior_req_blob, PRIOR_TX_REQUIRED_RE)
+            if prior_req_hit:
+                score_cap = min(score_cap, 44)
+                hard_mismatch = True
+                checks.append(
+                    CriterionCheck(
+                        criterion="Prior therapy",
+                        status="fail",
+                        detail="Requires prior treatment, surgery, pCR, or residual disease after neoadjuvant therapy",
+                        evidence=_extract_snippet(prior_req_blob, PRIOR_TX_REQUIRED_RE),
+                    )
+                )
+
+        # 6. Biomarker Alignment & HARD CONFLICT GUARD (checked on title + conditions + summary opening + inclusion!)
         positive_bio_blob = f"{primary_blob} {inc_text[:2500]}"
+        conflict_bio_blob = f"{primary_blob} {summary_text[:400]}"
         detected_title_bms = [k for k, rx in BM_MATCH_RE.items() if rx.search(primary_blob)]
 
         if patient_bms:
@@ -372,10 +449,10 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                 if (BM_MATCH_RE.get(bm) and BM_MATCH_RE[bm].search(positive_bio_blob))
                 or re.search(re.escape(bm.replace("+", "")), positive_bio_blob, re.I)
             ]
-            # Explicit mutually exclusive breast receptor conflicts in study title/conditions
+            # Explicit mutually exclusive breast receptor conflicts in title/conditions/summary opening
             tnbc_conflict = (
                 "TNBC" in patient_bms_upper
-                and bool(ER_HER2_POS_RE.search(primary_blob))
+                and bool(ER_HER2_POS_RE.search(conflict_bio_blob))
                 and not bool(TNBC_TITLE_RE.search(primary_blob))
             )
             non_tnbc_conflict = (
