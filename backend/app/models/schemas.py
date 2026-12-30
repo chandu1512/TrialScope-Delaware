@@ -63,6 +63,12 @@ class TrialSummaryCard(BaseModel):
     is_pediatric: bool = False
     score: Optional[float] = None
     url: str = ""
+    checked_live: bool = False
+    checked_live_at: Optional[str] = None
+    de_site_status: str = ""
+    why_stopped: str = ""
+    central_contacts: list[dict[str, Any]] = Field(default_factory=list)
+    from_live_search: bool = False
 
 
 class GroundingReport(BaseModel):
@@ -73,6 +79,10 @@ class GroundingReport(BaseModel):
     unverified_ids: list[str] = Field(default_factory=list)
     citation_precision: float = 1.0
     safety_note: str = ""
+    checked_live: bool = False
+    checked_live_at: Optional[str] = None
+    live_status_note: str = ""
+    snapshot_date: Optional[str] = None
 
 
 class AskResponse(BaseModel):
@@ -125,5 +135,10 @@ class MatchResponse(BaseModel):
     profile_summary: dict[str, Any]
     total_candidates_screened: int
     hidden_review_count: int = 0
+    dropped_closed_count: int = 0
+    checked_live: bool = False
+    checked_live_at: Optional[str] = None
+    live_status_note: str = ""
+    snapshot_date: Optional[str] = None
     matches: list[MatchedTrial]
     disclaimer: str

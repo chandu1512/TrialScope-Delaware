@@ -116,14 +116,14 @@ export default function EvalsTab({ stats }) {
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <StatBlock
-                label="Retrieval Recall@5"
+                label="Source retrieval @5"
                 value={fmtPct(evals.metrics.recall_at_5)}
-                note={hit5 !== null ? `source in top 5 (${hit5}/${evals.total_cases})` : undefined}
+                note={hit5 !== null ? `doc in top 5 (${hit5}/${evals.total_cases})` : undefined}
               />
               <StatBlock
-                label="Retrieval Recall@10"
+                label="Source retrieval @10"
                 value={fmtPct(evals.metrics.recall_at_10)}
-                note={hit10 !== null ? `source in top 10 (${hit10}/${evals.total_cases})` : undefined}
+                note={hit10 !== null ? `doc in top 10 (${hit10}/${evals.total_cases})` : undefined}
               />
               <StatBlock label="MRR" value={evals.metrics.mrr.toFixed(3)} />
               <StatBlock label="NDCG@5" value={evals.metrics.ndcg_at_5.toFixed(3)} />

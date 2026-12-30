@@ -88,14 +88,32 @@ export function statusMeta(status) {
   if (s === 'RECRUITING') {
     return { label: 'Recruiting', cls: 'bg-[#eaf4ef] text-[#1f6f4a] border-[#b9dccb]' }
   }
+  if (s === 'NOT_YET_RECRUITING') {
+    return { label: 'Not yet recruiting', cls: 'bg-[#fbf3e3] text-[#8c5a13] border-[#e8cfa0]' }
+  }
   if (s === 'ENROLLING_BY_INVITATION') {
     return { label: 'By invitation', cls: 'bg-[#e6f1f1] text-[#0d5c63] border-[#b6d6d8]' }
   }
   if (s === 'ACTIVE_NOT_RECRUITING') {
     return { label: 'Active, closed', cls: 'bg-[#fbf3e3] text-[#8c5a13] border-[#e8cfa0]' }
   }
+  if (s === 'TERMINATED' || s === 'WITHDRAWN' || s === 'SUSPENDED' || s === 'REMOVED') {
+    const nice = s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ')
+    return { label: nice, cls: 'bg-[#fbeef0] text-[#9c2f2f] border-[#e5bdbd]' }
+  }
   if (s === 'COMPLETED') {
     return { label: 'Completed', cls: 'bg-[#f1efe9] text-[#43505c] border-[#dad6cc]' }
   }
   return { label: status || 'Unknown', cls: 'bg-[#f1efe9] text-[#43505c] border-[#dad6cc]' }
+}
+
+export function formatShortUtc(iso) {
+  if (!iso) return ''
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return iso
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return iso
+  }
 }

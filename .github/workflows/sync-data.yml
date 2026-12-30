@@ -1,34 +1,95 @@
-name: Weekly Data Sync (ClinicalTrials.gov + openFDA + NCI/CDC)
+name: Daily Data Sync (ClinicalTrials.gov + Weekly Full + openFDA + NCI/CDC)
 
 on:
   schedule:
-    - cron: "0 6 * * 1" # Every Monday 06:00 UTC
+    - cron: "0 6 * * *" # Daily 06:00 UTC (full refresh automatically runs Sundays / if >= 7 days)
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Sync mode: auto (incremental + Sunday full), incremental, or full"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - incremental
+          - full
 
 permissions:
   contents: write
 
+concurrency:
+  group: trialscope-daily-sync
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r backend/requirements.txt
-      - name: Refresh openFDA Oncology Drug Labels & FAERS
-        run: python backend/scripts/collect_openfda.py
-      - name: Refresh NCI/CDC Delaware Cancer Epidemiology
-        run: python backend/scripts/collect_de_epidemiology.py
-      - name: Commit updated public datasets (if changed)
+
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements.txt pytest
+
+      - name: Restore cached raw_trials state
+        uses: actions/cache@v4
+        with:
+          path: backend/data/raw_trials
+          key: raw-trials-${{ github.run_id }}
+          restore-keys: |
+            raw-trials-
+
+      - name: Download previous release manifest as baseline (if exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add backend/data/fda_openfda/drugs.json backend/data/epidemiology/delaware_cancer_stats.json
-          if git diff --cached --quiet; then
-            echo "No data changes."
+          mkdir -p backend/data/vercel_db
+          gh release download db-latest --pattern db_manifest.json --dir backend/data/vercel_db --clobber || echo "No prior release manifest yet."
+
+      - name: Weekly openFDA & NCI/CDC refresh (Mondays or full dispatch)
+        if: github.event.inputs.mode == 'full' || github.event_name == 'schedule'
+        run: |
+          DAY=$(date -u +%u)
+          if [ "$DAY" = "1" ] || [ "${{ github.event.inputs.mode }}" = "full" ]; then
+            python backend/scripts/collect_openfda.py
+            python backend/scripts/collect_de_epidemiology.py
           else
-            git commit -m "chore(data): weekly sync openFDA + NCI/CDC Delaware statistics"
-            git push
+            echo "Skipping openFDA/NCI refresh (runs Mondays or full mode)."
           fi
+
+      - name: Sync ClinicalTrials.gov, rebuild DB, run quality gates & pytest
+        env:
+          MODE: ${{ github.event.inputs.mode || 'auto' }}
+        run: |
+          python backend/scripts/sync_and_rebuild.py --mode "$MODE" --skip-vectors
+
+      - name: Publish validated DB asset to rolling GitHub Release (db-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view db-latest >/dev/null 2>&1; then
+            gh release create db-latest \
+              --title "Latest Validated TrialScope Database" \
+              --notes "Automatically updated by sync-data.yml after passing trial-count, freshness, and pytest gates." \
+              --latest=false
+          fi
+          gh release upload db-latest \
+            backend/data/vercel_db/trialscope.db.gz \
+            backend/data/vercel_db/db_manifest.json \
+            --clobber
+
+      - name: Trigger Vercel production rebuild via Deploy Hook (if configured)
+        env:
+          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK_URL" ]; then
+            echo "VERCEL_DEPLOY_HOOK_URL secret not set; skipping Vercel rebuild trigger."
+            exit 0
+          fi
+          curl -fsSL -X POST "$HOOK_URL"
+          echo "Triggered Vercel deploy hook."

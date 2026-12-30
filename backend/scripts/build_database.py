@@ -15,6 +15,7 @@ Fixes ALL Phase 1-3 pipeline bugs:
 
 from __future__ import annotations
 
+import argparse
 import json
 import pickle
 import re
@@ -25,11 +26,6 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-import numpy as np
-from sklearn.decomposition import TruncatedSVD
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.preprocessing import normalize
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
@@ -139,9 +135,26 @@ def normalize_trial(data: dict[str, Any]) -> dict[str, Any]:
                 "state": l.get("state", ""),
                 "zip": l.get("zip", ""),
                 "status": l.get("status", ""),
+                "contacts": [
+                    {
+                        "name": c.get("name", ""),
+                        "phone": c.get("phone", ""),
+                        "email": c.get("email", ""),
+                    }
+                    for c in (l.get("contacts") or [])[:2]
+                ],
             }
             for l in contacts.get("locations", [])
             if l.get("state", "") in {"Delaware", "Maryland", "Pennsylvania", "New Jersey"}
+        ]
+        central_contacts = [
+            {
+                "name": c.get("name", ""),
+                "phone": c.get("phone", ""),
+                "email": c.get("email", ""),
+                "role": c.get("role", ""),
+            }
+            for c in (contacts.get("centralContacts") or [])[:3]
         ]
         interventions = [
             {
@@ -166,6 +179,7 @@ def normalize_trial(data: dict[str, Any]) -> dict[str, Any]:
             "brief_summary": desc.get("briefSummary", ""),
             "detailed_description": desc.get("detailedDescription", ""),
             "overall_status": status_mod.get("overallStatus", "UNKNOWN"),
+            "why_stopped": status_mod.get("whyStopped", ""),
             "phase": design.get("phases", []),
             "study_type": design.get("studyType", ""),
             "enrollment": design.get("enrollmentInfo", {}).get("count", 0) or 0,
@@ -179,15 +193,16 @@ def normalize_trial(data: dict[str, Any]) -> dict[str, Any]:
                 "healthy_volunteers": bool(elig.get("healthyVolunteers", False)),
             },
             "locations": locs,
+            "central_contacts": central_contacts,
             "primary_outcomes": prim_outcomes,
             "sponsor": sponsor_mod.get("leadSponsor", {}).get("name", ""),
             "collaborators": [c.get("name", "") for c in sponsor_mod.get("collaborators", [])],
             "start_date": status_mod.get("startDateStruct", {}).get("date", ""),
             "completion_date": status_mod.get("completionDateStruct", {}).get("date", ""),
-            "last_updated": status_mod.get("lastUpdateSubmitDate", ""),
+            "last_updated": status_mod.get("lastUpdatePostDateStruct", {}).get("date", "") or status_mod.get("lastUpdateSubmitDate", ""),
         }
 
-    # Already flattened summary format from collect_trials.py
+    # Already flattened summary format from collect_trials.py / sync_trials_incremental.py
     return {
         "nct_id": data.get("nct_id", ""),
         "brief_title": data.get("brief_title", ""),
@@ -195,6 +210,7 @@ def normalize_trial(data: dict[str, Any]) -> dict[str, Any]:
         "brief_summary": data.get("brief_summary", ""),
         "detailed_description": data.get("detailed_description", ""),
         "overall_status": data.get("overall_status", "UNKNOWN"),
+        "why_stopped": data.get("why_stopped", ""),
         "phase": data.get("phase") or [],
         "study_type": data.get("study_type", ""),
         "enrollment": data.get("enrollment") or 0,
@@ -202,6 +218,7 @@ def normalize_trial(data: dict[str, Any]) -> dict[str, Any]:
         "interventions": data.get("interventions") or [],
         "eligibility": data.get("eligibility") or {},
         "locations": data.get("locations") or [],
+        "central_contacts": data.get("central_contacts") or [],
         "primary_outcomes": data.get("primary_outcomes") or [],
         "sponsor": data.get("sponsor", ""),
         "collaborators": data.get("collaborators") or [],
@@ -266,7 +283,9 @@ def init_schema(conn: sqlite3.Connection) -> None:
             de_site_status TEXT,
             de_counties TEXT,       -- JSON list
             is_pediatric INTEGER DEFAULT 0,
-            site_count INTEGER DEFAULT 0
+            site_count INTEGER DEFAULT 0,
+            why_stopped TEXT,
+            central_contacts TEXT   -- JSON list
         );
 
         CREATE INDEX idx_trials_status ON trials(status);
@@ -284,6 +303,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
             status TEXT,
             lat REAL,
             lon REAL,
+            contacts TEXT,          -- JSON list
             FOREIGN KEY (nct_id) REFERENCES trials(nct_id)
         );
         CREATE INDEX idx_sites_nct ON trial_sites(nct_id);
@@ -463,13 +483,13 @@ def ingest_trials(conn: sqlite3.Connection) -> tuple[int, list[dict[str, Any]]]:
             if ("RECRUITING" in de_site_statuses or (has_de and status == "RECRUITING" and not de_site_statuses))
             else (next(iter(de_site_statuses), status) if has_de else "")
         )
-        if has_de and (status == "RECRUITING" or de_status == "RECRUITING"):
+        if has_de and de_status == "RECRUITING":
             recruiting_de += 1
 
         conn.execute(
             """
             INSERT OR REPLACE INTO trials VALUES (
-                ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+                ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
             )
             """,
             (
@@ -481,7 +501,8 @@ def ingest_trials(conn: sqlite3.Connection) -> tuple[int, list[dict[str, Any]]]:
                 json.dumps(outcomes), sponsor, json.dumps(t["collaborators"]),
                 t["start_date"], t["completion_date"], t["last_updated"],
                 json.dumps(states), has_de, de_status, json.dumps(de_counties),
-                is_ped, len(locs),
+                is_ped, len(locs), t.get("why_stopped") or "",
+                json.dumps(t.get("central_contacts") or []),
             ),
         )
 
@@ -493,10 +514,11 @@ def ingest_trials(conn: sqlite3.Connection) -> tuple[int, list[dict[str, Any]]]:
             county = classify_de_county(city, zip_c) if st.lower() in {"delaware", "de"} else None
             coords = resolve_coords(zip_c, city, st)
             conn.execute(
-                "INSERT INTO trial_sites (nct_id, facility, city, state, zip, county, status, lat, lon) VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO trial_sites (nct_id, facility, city, state, zip, county, status, lat, lon, contacts) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     nct_id, l.get("facility", ""), city, st, zip_c, county, l.get("status", ""),
                     coords[0] if coords else None, coords[1] if coords else None,
+                    json.dumps(l.get("contacts") or []),
                 ),
             )
 
@@ -505,6 +527,11 @@ def ingest_trials(conn: sqlite3.Connection) -> tuple[int, list[dict[str, Any]]]:
                 "INSERT INTO trial_interventions (nct_id, name, type, description) VALUES (?,?,?,?)",
                 (nct_id, iv.get("name", ""), iv.get("type", ""), iv.get("description", "")),
             )
+
+        # Keep REMOVED studies in the trials table for direct NCT lookup, but exclude from RAG search chunks
+        if status == "REMOVED":
+            trial_count += 1
+            continue
 
         # Semantic Chunks (preserving structure!)
         loc_preview = "; ".join(
@@ -869,6 +896,12 @@ def build_vector_index(conn: sqlite3.Connection) -> None:
     Build a fast, zero-dependency hybrid TF-IDF + SVD semantic index for $0/month hosting.
     Works within 512MB RAM on Render Free Tier AND 16GB on Hugging Face Spaces.
     """
+    import numpy as np
+    from scipy import sparse
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.preprocessing import normalize
+
     print("\nBuilding vector index (TF-IDF + sparse cosine matrix)...")
     t0 = time.time()
     rows = conn.execute("SELECT id, title, text FROM chunks ORDER BY id").fetchall()
@@ -891,7 +924,6 @@ def build_vector_index(conn: sqlite3.Connection) -> None:
     dense_matrix = normalize(dense_raw.astype(np.float32))
 
     # Persist artifacts
-    from scipy import sparse
     sparse.save_npz(VECTOR_DIR / "tfidf_matrix.npz", tfidf_matrix)
     np.save(VECTOR_DIR / "dense_embeddings.npy", dense_matrix)
     np.save(VECTOR_DIR / "chunk_rowids.npy", chunk_rowids)
@@ -905,16 +937,34 @@ def build_vector_index(conn: sqlite3.Connection) -> None:
     print(f"  Saved vector index in {elapsed:.1f}s ({total_mb:.1f} MB total) -> {VECTOR_DIR}")
 
 
+def _read_last_sync_at() -> str:
+    meta_path = DATA_DIR / "raw_trials" / "collection_metadata.json"
+    if not meta_path.exists():
+        return ""
+    try:
+        raw = json.loads(meta_path.read_text())
+        return str(raw.get("last_successful_sync") or raw.get("last_incremental_sync") or raw.get("collection_date") or "")
+    except Exception:
+        return ""
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Build TrialScope Delaware SQLite DB & optional vector index")
+    parser.add_argument("--db-path", type=Path, default=DB_PATH, help="Target SQLite path")
+    parser.add_argument("--skip-vectors", action="store_true", help="Skip TF-IDF/LSA index build")
+    args = parser.parse_args()
+    target_db: Path = args.db_path
+
     start = time.time()
     print("=" * 64)
     print("TrialScope Delaware v2 — Building Unified DB & Hybrid Search Index")
     print("=" * 64)
 
-    if DB_PATH.exists():
-        DB_PATH.unlink()
+    target_db.parent.mkdir(parents=True, exist_ok=True)
+    if target_db.exists():
+        target_db.unlink()
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(target_db)
     init_schema(conn)
 
     n_trials, c_trials = ingest_trials(conn)
@@ -943,28 +993,43 @@ def main() -> None:
         """
     )
 
+    newest_update = conn.execute(
+        "SELECT MAX(last_updated) FROM trials WHERE status != 'REMOVED'"
+    ).fetchone()[0] or ""
+    removed_count = conn.execute(
+        "SELECT COUNT(*) FROM trials WHERE status = 'REMOVED'"
+    ).fetchone()[0] or 0
+    active_count = n_trials - removed_count
+    last_sync_at = _read_last_sync_at()
     now = datetime.now(timezone.utc).isoformat()
     meta_entries = {
-        "schema_version": "2.0",
+        "schema_version": "2.1",
         "built_at": now,
-        "total_trials": str(n_trials),
+        "last_sync_at": last_sync_at,
+        "newest_trial_update": newest_update,
+        "total_trials": str(active_count),
+        "removed_trials": str(removed_count),
         "total_pubmed": str(n_pubmed),
         "total_fda_drugs": str(n_fda),
         "total_epi_records": str(n_epi),
         "total_chunks": str(len(all_chunks)),
-        "embedding_backend": "tfidf_bigram_45k+lsa_128d+fts5_bm25",
+        "embedding_backend": "fts5_bm25" if args.skip_vectors else "tfidf_bigram_45k+lsa_128d+fts5_bm25",
     }
     for k, v in meta_entries.items():
         conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, v))
 
     conn.commit()
-    build_vector_index(conn)
+    if not args.skip_vectors:
+        build_vector_index(conn)
     conn.close()
 
-    db_mb = DB_PATH.stat().st_size / (1024 * 1024)
+    db_mb = target_db.stat().st_size / (1024 * 1024)
     print(f"\nDONE in {time.time() - start:.1f}s!")
-    print(f"  Database: {DB_PATH} ({db_mb:.1f} MB)")
-    print(f"  Chunks:   {len(all_chunks):,} (trials={len(c_trials):,}, pubmed={len(c_pubmed):,}, fda={len(c_fda):,}, epi={len(c_epi):,})")
+    print(f"  Database:     {target_db} ({db_mb:.1f} MB)")
+    print(f"  Trials:       {active_count:,} active ({removed_count:,} marked REMOVED)")
+    print(f"  Newest upd.:  {newest_update or 'unknown'}")
+    print(f"  Last sync:    {last_sync_at or 'unknown'}")
+    print(f"  Chunks:       {len(all_chunks):,} (trials={len(c_trials):,}, pubmed={len(c_pubmed):,}, fda={len(c_fda):,}, epi={len(c_epi):,})")
 
 
 if __name__ == "__main__":

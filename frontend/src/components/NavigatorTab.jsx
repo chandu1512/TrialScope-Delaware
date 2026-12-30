@@ -15,7 +15,7 @@ import {
   Volume2,
   Square,
 } from 'lucide-react'
-import { api, statusMeta } from '../api'
+import { api, formatShortUtc, statusMeta } from '../api'
 import { getSpeechRecognition, isTtsSupported, speakText, stopSpeaking } from '../utils/voice'
 
 const EXAMPLE_QUESTIONS = [
@@ -68,7 +68,7 @@ function SourceLink({ source, onOpenTrial }) {
   )
 }
 
-function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
+function ReferencedTrialCard({ card, snapshotDate, onOpenTrial, isSaved, onToggleSave }) {
   const st = statusMeta(card.status)
   return (
     <article className="surface-card rounded-lg p-3.5 flex flex-col gap-2 transition hover:border-[#b6d6d8]">
@@ -83,7 +83,7 @@ function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
           <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.label}</span>
           {card.has_de_site && (
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#eaf4ef] text-[#1f6f4a] border border-[#b9dccb]">
-              DE
+              {/\bDelaware\b/i.test(card.top_sites?.[0] || card.nearest_site || '') ? 'DE' : 'Also in DE'}
             </span>
           )}
         </div>
@@ -119,6 +119,15 @@ function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
         )}
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] mono text-[#66727f]">
+        <span className={card.checked_live ? 'text-[#1f6f4a]' : 'text-[#8c5a13]'}>
+          {card.checked_live && card.checked_live_at
+            ? `Checked live at ${formatShortUtc(card.checked_live_at)}`
+            : `Not checked live, data from ${snapshotDate || card.last_updated || 'snapshot'}`}
+        </span>
+        {card.last_updated && <span>· Updated {card.last_updated}</span>}
+      </div>
+
       <div className="flex items-center justify-between pt-2 border-t text-[11.5px]" style={{ borderColor: 'var(--border)' }}>
         <button
           onClick={() => onOpenTrial(card.nct_id)}
@@ -132,7 +141,7 @@ function ReferencedTrialCard({ card, onOpenTrial, isSaved, onToggleSave }) {
           rel="noreferrer"
           className="text-[#66727f] hover:text-[#182026] inline-flex items-center gap-0.5"
         >
-          CT.gov <ExternalLink className="w-3 h-3" />
+          ClinicalTrials.gov <ExternalLink className="w-3 h-3" />
         </a>
       </div>
     </article>
@@ -472,7 +481,27 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
                 {stats?.totals?.fda_drugs || 20} FDA drug safety profiles, and county-level NCI/CDC cancer data. Every answer links directly to its source.
               </p>
 
-              {/* Verified benchmark strip (synced directly from /api/evals) */}
+              {/* Real data freshness line (separate from build time) */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[#5a6672] mono mb-3">
+                <span>
+                  Last sync:{' '}
+                  <strong className="font-medium text-[#182026]">
+                    {stats?.last_sync_at ? formatShortUtc(stats.last_sync_at) : 'unknown'}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Newest trial update:{' '}
+                  <strong className={`font-medium ${stats?.is_stale ? 'text-[#9c2f2f]' : 'text-[#1f6f4a]'}`}>
+                    {stats?.newest_trial_update || 'unknown'}
+                  </strong>
+                  {stats?.data_age_days !== null && stats?.data_age_days !== undefined
+                    ? ` (${stats.data_age_days}d ago)`
+                    : ''}
+                </span>
+              </div>
+
+              {/* Source-retrieval benchmark strip (NOT clinical answer or eligibility accuracy) */}
               {(() => {
                 const m = evals?.metrics
                 const total = evals?.total_cases || 30
@@ -485,13 +514,13 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
                     style={{ borderColor: 'var(--border)' }}
                   >
                     <div className="px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-                      <div className="text-[10.5px] text-[#66727f]">Retrieval Recall@5</div>
+                      <div className="text-[10.5px] text-[#66727f]">Source retrieval @5</div>
                       <div className="mono text-[16px] font-semibold text-[#1f6f4a] leading-tight">
                         {recallPct}
                       </div>
                       {hit5 !== null && (
                         <div className="text-[10.5px] text-[#5a6672] mt-0.5">
-                          source in top 5 ({hit5}/{total})
+                          doc in top 5 ({hit5}/{total}) · not clinical accuracy
                         </div>
                       )}
                     </div>
@@ -654,8 +683,19 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
                               )}
                             </div>
                           )}
+                          {msg.grounding?.live_status_note && (
+                            <div
+                              className={`text-[11px] mono ${
+                                msg.grounding.checked_live ? 'text-[#1f6f4a]' : 'text-[#8c5a13]'
+                              }`}
+                            >
+                              {msg.grounding.checked_live && msg.grounding.checked_live_at
+                                ? `Checked live at ${formatShortUtc(msg.grounding.checked_live_at)} on ClinicalTrials.gov`
+                                : msg.grounding.live_status_note}
+                            </div>
+                          )}
                           {msg.grounding?.safety_note &&
-                            /(Warning:|Removed |flagged)/i.test(msg.grounding.safety_note) && (
+                            /(Warning:|Removed |flagged|Dropped )/i.test(msg.grounding.safety_note) && (
                               <div
                                 className="rounded-md px-2.5 py-1.5 border text-[11.5px] leading-snug"
                                 style={{
@@ -775,6 +815,7 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
               <ReferencedTrialCard
                 key={card.nct_id}
                 card={card}
+                snapshotDate={stats?.newest_trial_update}
                 onOpenTrial={onOpenTrial}
                 isSaved={savedIds.has(card.nct_id)}
                 onToggleSave={onToggleSave}

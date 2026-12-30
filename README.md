@@ -12,14 +12,14 @@ Built by **Chandra Darapaneni** (M.S., University of Delaware).
 
 | Capability | Details |
 |---|---|
-| **4-Source Verified Corpus** | **10,980** ClinicalTrials.gov v2 oncology trials (**1,107** in Delaware, **167** recruiting), **937** deduplicated PubMed papers, **20** structured openFDA oncology drug labels + **FAERS** adverse event counts, and **250** NCI/CDC Delaware county cancer statistics records → **25,790 semantic chunks**. |
+| **4-Source Verified Corpus** | **16,103** ClinicalTrials.gov v2 oncology trials across DE, MD, PA, and NJ (**1,305** in Delaware, **144** actively recruiting at a Delaware site; includes `NOT_YET_RECRUITING`, `TERMINATED`, `WITHDRAWN`, and `SUSPENDED` records), **937** deduplicated PubMed papers, **20** structured openFDA oncology drug labels + **FAERS** adverse event counts, and **250** NCI/CDC Delaware county cancer statistics records → **36,615 semantic chunks**. |
 | **Hybrid RRF Retrieval Engine** | Fuses **SQLite FTS5 BM25** (porter stemming + exact NCT/drug/biomarker match), **45k Bigram TF-IDF Cosine**, and **128-dim LSA Dense Vectors** via **Reciprocal Rank Fusion** + oncology synonym expansion (`TNBC`, `NSCLC`, `Keytruda`, `Enhertu`, `Helen F. Graham`, `Nemours`, etc.) + clinical metadata reranking. |
 | **Hard Pre-Filters & Geo Distance** | Offline Haversine mileage from any DE/PA/MD/NJ ZIP code, recruiting status, Delaware-only toggle, county tagging (`New Castle`, `Kent`, `Sussex`), cancer category, biomarker, and pediatric flag. |
-| **Structured Eligibility Matcher** | Guided patient profile (cancer type, stage, biomarkers, age, sex, ECOG, prior therapies, radius) → ranked recruiting trials with **hard mismatch guards** (primary cancer, early vs. metastatic/basket, receptor conflicts capped `< 50` / `needs_review`) + protocol quotes + **printable Oncologist Visit Brief**. |
+| **Structured Eligibility Matcher** | Guided patient profile (cancer type, stage, biomarkers, age, sex, ECOG, prior therapies, radius) → ranked recruiting trials with **hard mismatch guards** (primary cancer, early vs. metastatic/basket, prior-tx/pCR/residual, receptor conflicts) + protocol quotes + **printable Oncologist Visit Brief**. |
+| **Live ClinicalTrials.gov Checks** | Before chat, search, or matcher responses return trials, top candidates are batch-verified against ClinicalTrials.gov v2 using `filter.ids` (15-min TTL cache, 3s timeout, rate-limit spacing). Live status, Delaware site status, contacts, and `why_stopped` overlay **before** final ranking and LLM synthesis; closed trials are dropped from recruiting lists. Outbound discovery searches send **only** cancer type, biomarker, and state — never age, ZIP code, or free text. If the API is unavailable, cards clearly say `"Not checked live, data from [date]"`. |
 | **Post-Generation Citation Verifier** | Every `[NCT...]`, `[PMID:...]`, `[FDA:...]`, and `[DE-SCP:...]` citation is verified against retrieved context. Answer, citation chips, and right-rail trial cards share a single verified source list and exact standardized site names; ungrounded `"free / no charge"` cost claims are blocked automatically. |
 | **Zero-Cost LLM Fallback Chain** | Uses **Groq (`openai/gpt-oss-120b` → `openai/gpt-oss-20b`)** free tier → **Google Gemini (`gemini-2.5-flash`)** free tier → **Grounded Extractive Synthesis** when no API key is configured. |
-| **Automated CI & RAG Benchmark** | 30-case strict evaluation suite (`backend/evals/run_evals.py`) requiring exact source IDs, primary-cancer titles, and DE-site matches where specified — measuring **Recall@5, Recall@10, MRR, NDCG@5, Citation Precision, and p50/p95 Latency**, synced live to the homepage and **How It Works** tab. |
-| **Live Verification & Weekly Sync** | Slide-over Trial Detail Drawer includes URL deep links (`?tab=...`, `?trial=NCT...`) and a live **ClinicalTrials.gov v2 status & contact refresh** proxy (`/api/trials/{nct_id}/live`), plus a scheduled **GitHub Actions** cron (`sync-data.yml`) refreshing openFDA and NCI/CDC data every Monday. |
+| **Automated Daily Sync Pipeline** | One orchestrator (`backend/scripts/sync_and_rebuild.py`) syncs from ClinicalTrials.gov v2 using exact `AREA[LocationState]` queries (no page cap, backoff retries, full NCT rechecks, atomic swap), rebuilds & compacts `trialscope.db.gz`, enforces quality gates (blocks if trial count drops >5%, newest update is >7 days old, or tests fail), and publishes the asset to GitHub Release `db-latest` via `.github/workflows/sync-data.yml` (daily incremental with 3-day overlap + weekly full refresh). `scripts/fetch_db.sh` downloads and checksum-verifies it during the Vercel build. |
 
 ---
 
@@ -27,59 +27,56 @@ Built by **Chandra Darapaneni** (M.S., University of Delaware).
 
 Run locally or in CI with `VECTOR_INDEX_DIR=/tmp/no_vec_dir python3 backend/evals/run_evals.py` (serverless FTS5 + clinical metadata rerank mode, matching live Vercel production):
 
-| Metric | Result (30 Curated Queries) |
+| Metric | Scope |
 |---|---|
-| **Retrieval Recall@5** *(source in top 5)* | **100%** (`30 / 30`) |
-| **Retrieval Recall@10** *(source in top 10)* | **100%** (`30 / 30`) |
-| **MRR** | **0.961** |
-| **NDCG@5** | **0.945** |
-| **Citation Verification Precision** | **100%** (`1.000`) |
-| **Retrieval Latency (p50 / p95)** | **29.1 ms / 59.4 ms** |
+| **Source Retrieval @5** *(expected doc in top 5)* | **Source retrieval only** — 30 curated queries (`run_evals.py`). Does **not** measure clinical answer accuracy or patient eligibility accuracy. |
+| **Source Retrieval @10** *(expected doc in top 10)* | **Source retrieval only** — 30 curated queries. |
+| **Inline Citation ID Match** | Checks that cited IDs in the generated answer exist in the retrieved context records (not clinical validity). |
 
-*Scope note:* These 30 curated queries measure **source retrieval** (whether an expected record appears in the top 5 results) and inline citation ID matching — **not** end-to-end clinical answer accuracy or patient eligibility validation.
-
-*Category Recall@5:* DE Trials `1.00` (MRR `1.00`) · Biomarkers `1.00` (MRR `1.00`) · DE Epidemiology `1.00` (MRR `1.00`) · Exact NCT ID `1.00` (MRR `1.00`) · FDA Safety `1.00` (MRR `0.89`) · PubMed Research `1.00` (MRR `0.88`).
+> **Matcher accuracy status:** A 50-profile synthetic evaluation harness (`backend/evals/matcher_eval_profiles.json` + `backend/evals/eval_matcher.py`) has been drafted from raw ClinicalTrials.gov protocols with verbatim quotes. Every profile is currently marked **`needs human review`** — no matcher accuracy number is published on the site or README until the labels are reviewed by a human.
 
 ---
 
 ## Architecture
 
 ```text
-  ClinicalTrials.gov v2 (10,980 trials)   PubMed E-utilities (937 papers)
+  ClinicalTrials.gov v2 (16,103 trials)   PubMed E-utilities (937 papers)
   openFDA Labels + FAERS (20 drugs)       NCI/CDC State Cancer Profiles (250 rows)
                      \                         /
                       v                       v
-          backend/scripts/build_database.py (Unified ETL)
-         ┌───────────────────────────────────────────────┐
-         │ SQLite DB (trials, sites, geo, fda, epi)      │
-         │ SQLite FTS5 BM25 + 45k TF-IDF + 128d LSA      │
-         │ 25,790 structured semantic chunks             │
-         └───────────────────────┬───────────────────────┘
-                                 v
+         backend/scripts/sync_and_rebuild.py (Daily GH Actions)
+         ┌──────────────────────────────────────────────────────┐
+         │ AREA[LocationState] full/incremental sync + rechecks │
+         │ SQLite FTS5 BM25 + 45k TF-IDF + 128d LSA             │
+         │ 36,615 structured semantic chunks                    │
+         │ Quality gates → GitHub Release `db-latest` asset     │
+         └──────────────────────────┬───────────────────────────┘
+                                    v
             FastAPI Backend (backend/app/)
+            ├── Live filter.ids Batch Verifier (15-min cache, 3s timeout)
+            ├── Privacy-Strict Discovery Search (cancer, biomarker, state only)
             ├── Hybrid RRF Retriever + Synonym Expansion
             ├── Deterministic Eligibility Pre-Screener
             ├── Groq / Gemini / Extractive Fallback RAG
             ├── Post-Generation Citation Verifier
-            ├── Live ClinicalTrials.gov v2 Status Proxy
             └── SSE Streaming (/api/ask/stream)
-                                 v
+                                    v
         React 19 + Tailwind v4 + Recharts (frontend/src/)
-        ├── Tab 1: AI Navigator (streaming cited chat + trial cards)
+        ├── Tab 1: AI Navigator (streaming cited chat + live status badges)
         ├── Tab 2: Trial Matcher (checklist + printable visit brief)
         ├── Tab 3: DE & FDA Explorer (interactive DE county map + FAERS)
-        └── Tab 4: Architecture & Evals (live benchmark scorecard)
+        └── Tab 4: Architecture & Evals (source-retrieval benchmarks)
 ```
 
 ---
 
-## Data pipeline fixes from v1 → v2
+## Data pipeline fixes from v1 → v3
 
-Auditing the original v1 prototype surfaced four real data bugs that were fixed in v2:
-1. **Trial chunks schema mismatch:** `process_documents.py` expected raw `protocolSection` JSON while `collect_trials.py` saved flattened summaries, causing all 10,980 v1 trial chunks to parse as `"Untitled / unknown"`. Fixed in `build_database.py` (which now supports both schemas and produces **24,731** real semantic chunks).
-2. **PubMed ~2× duplication & lost categories:** v1 ingested both `all_pubmed_articles.json` and individual `PMID_*.json` files (`1,786` duplicates for `937` articles) and dropped `search_category`. Now deduplicated cleanly to **893** abstract chunks with categories preserved.
-3. **FDA PDFs missing/unparsed:** Replaced 9 broken hardcoded FDA PDF URLs with live **openFDA JSON API** labels + **FAERS adverse event counts** for **20 major oncology drugs** (**145** structured chunks).
-4. **Blocked Delaware DPH PDFs:** Replaced 11 73-byte HTTP block pages with **250 official NCI/CDC State Cancer Profiles** county × site × race records (**21** epidemiology chunks + interactive visualizations).
+1. **Exact state queries (`AREA[LocationState]`):** Earlier `query.locn=New Jersey` missed ~4,000 NJ trials and `query.locn=Delaware` fuzzy-matched Delaware County, PA. Full refresh raised coverage from **10,980 → 16,103** trials and added `NOT_YET_RECRUITING`, `TERMINATED`, `WITHDRAWN`, and `SUSPENDED` statuses.
+2. **Official update dates & honest freshness:** Uses `lastUpdatePostDateStruct.date` and exposes `last_sync_at`, `newest_trial_update`, and `data_age_days` separately from `built_at` on `/api/health` and the homepage, with a warning banner when data is >3 days old.
+3. **Trial chunks schema mismatch (v2):** Fixed `process_documents.py` vs. flattened summary parsing so trial chunks contain real semantic content (**35,556** trial chunks).
+4. **PubMed deduplication (v2):** Deduplicated `1,786` entries cleanly to **937** unique articles (**893** chunks).
+5. **FDA & Epidemiology APIs (v2):** Live openFDA JSON labels + FAERS (**20 drugs**, **145 chunks**) and NCI/CDC State Cancer Profiles (**250 rows**, **21 chunks**).
 
 ---
 
@@ -91,12 +88,12 @@ cd backend
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 
-# Refresh live public APIs (optional — openFDA & NCI/CDC JSONs are already committed)
-python scripts/collect_openfda.py
-python scripts/collect_de_epidemiology.py
+# Refresh ClinicalTrials.gov v2 (incremental with 3-day overlap; add --mode full for full recheck)
+python scripts/sync_and_rebuild.py --mode incremental
 
-# Build unified SQLite FTS5 + Hybrid Vector DB
+# Build unified SQLite FTS5 + Hybrid Vector DB + export compressed snapshot
 python scripts/build_database.py
+python scripts/export_vercel_db.py
 
 # Optional: add free GROQ_API_KEY or GEMINI_API_KEY in .env (works without keys too!)
 uvicorn app.main:app --reload --port 8000
@@ -112,8 +109,9 @@ npm run dev
 
 ### 3. Tests & Automated Evals
 ```bash
-pytest backend/tests/test_api.py -v
-python backend/evals/run_evals.py
+DISABLE_LIVE_CTGOV=1 pytest backend/tests/test_api.py backend/tests/test_live_and_sync.py -v
+VECTOR_INDEX_DIR=/tmp/no_vec_dir python backend/evals/run_evals.py
+DISABLE_LIVE_CTGOV=1 python backend/evals/eval_matcher.py   # draft; needs human review
 npm --prefix frontend run build
 ```
 
@@ -123,12 +121,12 @@ npm --prefix frontend run build
 
 | Platform | How | Free Tier |
 |---|---|---|
-| **Hugging Face Spaces (Recommended)** | Create a new **Docker** Space linked to this repo (`Dockerfile` builds both React SPA and FastAPI on port `7860`). Add optional `GROQ_API_KEY` secret in Space Settings. | 2 vCPU, **16 GB RAM**, free HTTPS URL |
+| **Vercel (Full-stack)** | Root `vercel.json` runs `bash scripts/fetch_db.sh && cd frontend && npm run build` to pull the latest `trialscope.db.gz` from GitHub Release `db-latest`, then serves FastAPI via `api/index.py`. Set optional `GROQ_API_KEY` in Vercel and `VERCEL_DEPLOY_HOOK_URL` in GitHub Secrets so daily syncs trigger a rebuild. | Free Hobby tier |
+| **Hugging Face Spaces** | Create a new **Docker** Space linked to this repo (`Dockerfile` builds both React SPA and FastAPI on port `7860`). Add optional `GROQ_API_KEY` secret in Space Settings. | 2 vCPU, **16 GB RAM**, free HTTPS URL |
 | **Render** | One-click Blueprint using `render.yaml` (`healthCheckPath: /api/health`). | Free Docker web service |
-| **Vercel (Frontend split)** | Import `frontend/` (uses `frontend/vercel.json`) and set `VITE_API_URL` to your backend URL. | Free global CDN |
 
 ---
 
 ## Disclaimer
 
-TrialScope Delaware is an **informational research and navigation tool**, not medical advice. Always verify trial eligibility, current recruitment status, and treatment options with your oncology care team.
+TrialScope Delaware is an **informational research and navigation tool**, not medical advice. Always verify trial eligibility, current recruitment status, and treatment options with your oncology care team — the study team confirms final eligibility.

@@ -139,10 +139,22 @@ def _build_context_and_sources(
             nearest = top_sites[0] if top_sites else "Not listed"
             dist_note = f" ({card['distance_miles']} mi)" if card.get("distance_miles") is not None else ""
             others = "; ".join(top_sites[1:]) if len(top_sites) > 1 else ""
+            upd_str = card.get("last_updated") or "unknown"
+            live_tag = f"Checked live at {card['checked_live_at']}" if card.get("checked_live") and card.get("checked_live_at") else "Snapshot (not checked live)"
             header += (
-                f"\nStatus: {card.get('status', 'UNKNOWN')} | Phase: {card.get('phase', 'N/A')}"
+                f"\nStatus: {card.get('status', 'UNKNOWN')} | Phase: {card.get('phase', 'N/A')} | Updated: {upd_str} | {live_tag}"
                 f"\nNearest site (exact): {nearest}{dist_note}"
             )
+            if card.get("de_site_status"):
+                header += f"\nDelaware site status: {card['de_site_status']}"
+            if card.get("why_stopped"):
+                header += f"\nWhy stopped: {card['why_stopped'][:200]}"
+            contacts = card.get("central_contacts") or []
+            if contacts:
+                c0 = contacts[0]
+                c_parts = [p for p in [c0.get("name"), c0.get("phone"), c0.get("email")] if p]
+                if c_parts:
+                    header += f"\nCentral contact: {' · '.join(c_parts)}"
             if others:
                 header += f"\nOther sites (distance not calculated): {others}"
         context_parts.append(f"{header}\n{r['text'][:1600]}")
@@ -506,12 +518,107 @@ def answer_question(req: AskRequest) -> AskResponse:
         retrieval_ms = search_out["retrieval_time_ms"]
         expanded_query = search_out.get("expanded_query")
 
-    # Pre-fetch standardized trial cards so LLM context & UI cards share exact site names
+    from app.services.db import get_freshness_info
+    from app.services.live_ctgov import (
+        CLOSED_STATUSES,
+        apply_live_overlay_to_card,
+        fetch_live_batch,
+        format_live_note,
+        live_record_to_card,
+        search_live_missing_recruiting,
+    )
+    from app.services.retriever import extract_clinical_entities as _extract_ent_pre
+
+    fresh = get_freshness_info()
+    snapshot_date = fresh["newest_trial_update"]
+    de_only_flag = bool(req.filters.de_only) if req.filters else False
+    q_ent = _extract_ent_pre(retrieval_query)
+    wants_historical = bool(re.search(r"\bNCT\d{8}\b", req.question, re.I)) or any(
+        w in ql for w in ("completed", "past trial", "closed", "terminated", "withdrawn", "previous", "history", "results of")
+    )
+    wants_open_trials = (not wants_historical) and any(
+        r["source_type"] == "clinical_trial" for r in results
+    )
+
+    # Pre-fetch standardized trial cards
     retrieved_trial_ids = [r["source_id"] for r in results if r["source_type"] == "clinical_trial"]
     score_map = {r["source_id"]: r["score"] for r in results if r["source_type"] == "clinical_trial"}
     raw_retrieved_cards = fetch_trial_cards(retrieved_trial_ids, zip_code=zip_code, scores=score_map)
     card_map = {c["nct_id"]: c for c in raw_retrieved_cards}
 
+    # Live batch check via ONE filter.ids call (15-min cache, 3s timeout)
+    checked_live = False
+    checked_live_at: Optional[str] = None
+    live_records: dict[str, dict[str, Any]] = {}
+    dropped_closed = 0
+
+    if retrieved_trial_ids:
+        live_res = fetch_live_batch(retrieved_trial_ids)
+        if live_res["ok"]:
+            checked_live = True
+            checked_live_at = live_res["checked_live_at"]
+            live_records = live_res["records"]
+
+            live_filtered_results: list[dict[str, Any]] = []
+            for r in results:
+                if r["source_type"] != "clinical_trial":
+                    live_filtered_results.append(r)
+                    continue
+                nid = r["source_id"]
+                rec = live_records.get(nid)
+                if rec:
+                    if nid in card_map:
+                        card_map[nid] = apply_live_overlay_to_card(
+                            card_map[nid], rec, zip_code=zip_code, de_only=de_only_flag
+                        )
+                    live_st = (rec.get("overall_status") or "").upper()
+                    r = dict(r)
+                    r["status"] = live_st or r.get("status")
+                    if not rec.get("not_found"):
+                        r["has_de_site"] = bool(rec.get("has_de_site"))
+                        if r.get("section") == "eligibility" and rec.get("eligibility_raw"):
+                            r["text"] = rec["eligibility_raw"][:2000]
+                    if wants_open_trials and live_st in CLOSED_STATUSES:
+                        dropped_closed += 1
+                        card_map.pop(nid, None)
+                        continue
+                live_filtered_results.append(r)
+            results = live_filtered_results
+
+    # Privacy-safe live search for newly posted recruiting trials missing from DB
+    if wants_open_trials and q_ent["cancer_types"] and checked_live:
+        disc = search_live_missing_recruiting(
+            cancer_types=q_ent["cancer_types"],
+            biomarkers=q_ent["biomarkers"],
+            state="Delaware",
+            exclude_ids=set(card_map.keys()) | set(retrieved_trial_ids),
+            limit=3,
+        )
+        if disc["ok"] and disc["items"]:
+            for rec in disc["items"]:
+                nid = rec["nct_id"]
+                card = live_record_to_card(rec, zip_code=zip_code, score=0.92, de_only=de_only_flag)
+                card_map[nid] = card
+                results.insert(0, {
+                    "chunk_id": f"live_{nid}",
+                    "source_type": "clinical_trial",
+                    "source_id": nid,
+                    "section": "live_overview",
+                    "title": rec["title"],
+                    "text": (
+                        f"Trial (newly posted, fetched live): {rec['title']} ({nid}). "
+                        f"Status: {rec['overall_status']}. Phase: {rec.get('phase', 'N/A')}. "
+                        f"Summary: {(rec.get('summary') or '')[:700]}"
+                    ),
+                    "status": rec["overall_status"],
+                    "has_de_site": bool(rec.get("has_de_site")),
+                    "cancer_categories": q_ent["cancer_types"],
+                    "biomarkers": q_ent["biomarkers"],
+                    "metadata": {"title": rec["title"], "phase": rec.get("phase", "N/A")},
+                    "score": 0.92,
+                })
+
+    live_status_note = format_live_note(checked_live, checked_live_at, snapshot_date)
     context, sources, allowed_ids, alias_to_canonical = _build_context_and_sources(results, card_map=card_map)
 
     hist_dicts = [{"role": m.role, "content": m.content} for m in req.history]
@@ -559,6 +666,8 @@ def answer_question(req: AskRequest) -> AskResponse:
         if cited
         else "Grounded synthesis from retrieved sources."
     )
+    if dropped_closed > 0:
+        safety_note += f" Dropped {dropped_closed} newly closed trial(s) after live check."
     if unverified:
         safety_note += f" Warning: {len(unverified)} unverified ID(s) flagged."
     if cost_sanitized:
@@ -586,7 +695,7 @@ def answer_question(req: AskRequest) -> AskResponse:
             trial_cards = []
     else:
         aligned_sources = sources
-        trial_cards = [TrialSummaryCard(**c) for c in raw_retrieved_cards]
+        trial_cards = [TrialSummaryCard(**c) for c in card_map.values()]
 
     return AskResponse(
         answer=answer_text,
@@ -600,6 +709,10 @@ def answer_question(req: AskRequest) -> AskResponse:
             unverified_ids=unverified,
             citation_precision=precision,
             safety_note=safety_note,
+            checked_live=checked_live,
+            checked_live_at=checked_live_at,
+            live_status_note=live_status_note,
+            snapshot_date=snapshot_date,
         ),
         retrieval_time_ms=retrieval_ms,
         total_time_s=round(time.perf_counter() - t0, 2),

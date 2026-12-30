@@ -226,6 +226,23 @@ export default function TrialDrawer({ nctId, zipCode, onClose, isSaved, onToggle
                     </div>
                   </div>
 
+                  {detail.why_stopped && (
+                    <div className="rounded-md p-3 border text-xs leading-relaxed" style={{ background: 'var(--brick-soft)', borderColor: 'var(--brick-border)', color: '#7a2323' }}>
+                      <span className="font-semibold">Why stopped:</span> {detail.why_stopped}
+                    </div>
+                  )}
+
+                  {detail.central_contacts?.length > 0 && (
+                    <div className="rounded-md p-3 border text-xs space-y-1" style={{ background: 'var(--bg-page)', borderColor: 'var(--border)' }}>
+                      <div className="text-[11px] font-semibold text-[#43505c]">Central study contacts</div>
+                      {detail.central_contacts.map((c, i) => (
+                        <div key={i} className="mono text-[11px] text-[#182026]">
+                          {c.name || 'Study contact'}{c.phone ? ` · ${c.phone}` : ''}{c.email ? ` · ${c.email}` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {detail.biomarkers?.length > 0 && (
                     <div>
                       <h4 className="text-[12px] font-semibold text-[#182026] mb-1.5">Markers & targets mentioned</h4>

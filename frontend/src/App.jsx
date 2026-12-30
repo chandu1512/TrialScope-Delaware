@@ -179,6 +179,19 @@ export default function App() {
         </div>
       </header>
 
+      {/* Stale data warning (> 3 days since newest trial update) */}
+      {stats?.is_stale && (
+        <div
+          className="no-print shrink-0 border-b px-4 sm:px-7 py-1.5 text-center text-[12px]"
+          style={{ background: 'var(--ochre-soft)', borderColor: 'var(--ochre-border)', color: '#7a4f10' }}
+        >
+          <strong className="font-semibold">Data freshness warning:</strong>{' '}
+          The newest trial update in this snapshot is{' '}
+          <span className="mono font-medium">{stats.newest_trial_update || 'unknown'}</span>{' '}
+          ({stats.data_age_days} days old). Live checks run per query when ClinicalTrials.gov is reachable.
+        </div>
+      )}
+
       {/* Main Content */}
       <main className="flex-1 min-h-0 overflow-hidden">
         <div className={activeTab === 'navigator' ? 'h-full' : 'hidden'}>

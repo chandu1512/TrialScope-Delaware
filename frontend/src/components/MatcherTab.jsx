@@ -7,8 +7,9 @@ import {
   Bookmark,
   BookmarkCheck,
   MapPin,
+  ExternalLink,
 } from 'lucide-react'
-import { api, statusMeta } from '../api'
+import { api, formatShortUtc, statusMeta } from '../api'
 
 const CANCER_OPTIONS = [
   'Breast', 'Lung', 'Colorectal', 'Prostate', 'Melanoma',
@@ -346,7 +347,20 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
                         <span>{result.hidden_review_count} mismatched/non-treatment hidden</span>
                       </>
                     )}
+                    {result.dropped_closed_count > 0 && (
+                      <>
+                        {' · '}
+                        <span>{result.dropped_closed_count} newly closed dropped</span>
+                      </>
+                    )}
                   </p>
+                  {result.live_status_note && (
+                    <p className={`text-[11.5px] mono mt-0.5 ${result.checked_live ? 'text-[#1f6f4a]' : 'text-[#8c5a13]'}`}>
+                      {result.checked_live && result.checked_live_at
+                        ? `Checked live at ${formatShortUtc(result.checked_live_at)} on ClinicalTrials.gov`
+                        : result.live_status_note}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 no-print">
                   {(result.hidden_review_count > 0 || includeNeedsReview) && (
@@ -430,6 +444,22 @@ export default function MatcherTab({ onOpenTrial, savedIds, onToggleSave }) {
                           {m.trial.nearest_site && (
                             <div className="text-[12px] text-[#66727f] mt-0.5">{m.trial.nearest_site}</div>
                           )}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] mono text-[#66727f] mt-1">
+                            <span className={m.trial.checked_live ? 'text-[#1f6f4a]' : 'text-[#8c5a13]'}>
+                              {m.trial.checked_live && m.trial.checked_live_at
+                                ? `Checked live at ${formatShortUtc(m.trial.checked_live_at)}`
+                                : `Not checked live, data from ${result.snapshot_date || m.trial.last_updated || 'snapshot'}`}
+                            </span>
+                            {m.trial.last_updated && <span>· Updated {m.trial.last_updated}</span>}
+                            <a
+                              href={m.trial.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[#0d5c63] hover:underline inline-flex items-center gap-0.5"
+                            >
+                              ClinicalTrials.gov <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
                         </div>
                         <button
                           onClick={() => onToggleSave(m.trial)}

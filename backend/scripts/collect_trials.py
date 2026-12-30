@@ -198,7 +198,7 @@ def extract_trial_summary(study: dict) -> dict:
     arms = protocol.get("armsInterventionsModule", {})
     sponsor = protocol.get("sponsorCollaboratorsModule", {})
 
-    # Extract locations in our target states
+    # Extract locations in our target states (include site-level contacts)
     locations = []
     for loc in contacts.get("locations", []):
         state = loc.get("state", "")
@@ -209,7 +209,26 @@ def extract_trial_summary(study: dict) -> dict:
                 "state": state,
                 "zip": loc.get("zip", ""),
                 "status": loc.get("status", ""),
+                "contacts": [
+                    {
+                        "name": c.get("name", ""),
+                        "phone": c.get("phone", ""),
+                        "email": c.get("email", ""),
+                    }
+                    for c in (loc.get("contacts") or [])[:2]
+                ],
             })
+
+    # Extract central contacts
+    central_contacts = [
+        {
+            "name": c.get("name", ""),
+            "phone": c.get("phone", ""),
+            "email": c.get("email", ""),
+            "role": c.get("role", ""),
+        }
+        for c in (contacts.get("centralContacts") or [])[:3]
+    ]
 
     # Extract interventions
     interventions = []
@@ -229,6 +248,11 @@ def extract_trial_summary(study: dict) -> dict:
             "description": outcome.get("description", ""),
         })
 
+    last_update_post = (
+        status_module.get("lastUpdatePostDateStruct", {}).get("date", "")
+        or status_module.get("lastUpdateSubmitDate", "")
+    )
+
     return {
         "nct_id": ident.get("nctId", ""),
         "brief_title": ident.get("briefTitle", ""),
@@ -236,6 +260,7 @@ def extract_trial_summary(study: dict) -> dict:
         "brief_summary": desc.get("briefSummary", ""),
         "detailed_description": desc.get("detailedDescription", ""),
         "overall_status": status_module.get("overallStatus", ""),
+        "why_stopped": status_module.get("whyStopped", ""),
         "phase": design.get("phases", []),
         "study_type": design.get("studyType", ""),
         "enrollment": design.get("enrollmentInfo", {}).get("count", 0),
@@ -249,6 +274,7 @@ def extract_trial_summary(study: dict) -> dict:
             "healthy_volunteers": eligibility.get("healthyVolunteers", False),
         },
         "locations": locations,
+        "central_contacts": central_contacts,
         "primary_outcomes": primary_outcomes,
         "sponsor": sponsor.get("leadSponsor", {}).get("name", ""),
         "collaborators": [
@@ -257,7 +283,8 @@ def extract_trial_summary(study: dict) -> dict:
         ],
         "start_date": status_module.get("startDateStruct", {}).get("date", ""),
         "completion_date": status_module.get("completionDateStruct", {}).get("date", ""),
-        "last_updated": status_module.get("lastUpdateSubmitDate", ""),
+        "last_updated": last_update_post,
+        "has_results": bool(study.get("hasResults")),
     }
 
 

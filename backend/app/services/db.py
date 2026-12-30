@@ -28,6 +28,56 @@ def get_meta() -> dict[str, str]:
     return {r["key"]: r["value"] for r in rows}
 
 
+def _safe_col(row: sqlite3.Row, col: str, default: Any = None) -> Any:
+    try:
+        return row[col]
+    except (KeyError, IndexError):
+        return default
+
+
+def get_freshness_info() -> dict[str, Any]:
+    """Return honest freshness metadata separating built_at, last_sync_at, and newest_trial_update."""
+    from datetime import datetime, timezone
+
+    conn = get_conn()
+    meta = get_meta()
+    newest = meta.get("newest_trial_update") or ""
+    if not newest:
+        row = conn.execute(
+            "SELECT MAX(last_updated) FROM trials WHERE status != 'REMOVED'"
+        ).fetchone()
+        newest = (row[0] if row and row[0] else "") or ""
+
+    last_sync_at = meta.get("last_sync_at") or None
+    built_at = meta.get("built_at") or None
+
+    data_age_days: Optional[int] = None
+    if newest:
+        try:
+            upd_dt = datetime.strptime(newest[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            data_age_days = max(0, (datetime.now(timezone.utc).date() - upd_dt.date()).days)
+        except ValueError:
+            data_age_days = None
+
+    manifest_path = settings.DATA_DIR / "vercel_db" / "db_manifest.json"
+    db_sha256: Optional[str] = None
+    if manifest_path.exists():
+        try:
+            m = json.loads(manifest_path.read_text())
+            db_sha256 = (m.get("sha256") or "")[:12] or None
+        except Exception:
+            pass
+
+    return {
+        "built_at": built_at,
+        "last_sync_at": last_sync_at,
+        "newest_trial_update": newest or None,
+        "data_age_days": data_age_days,
+        "is_stale": bool(data_age_days is not None and data_age_days > 3),
+        "db_sha256": db_sha256,
+    }
+
+
 def _row_to_trial_card(
     row: sqlite3.Row,
     sites: Optional[list[sqlite3.Row]] = None,
@@ -78,6 +128,12 @@ def _row_to_trial_card(
             if len(top_sites) >= 3:
                 break
 
+    raw_contacts = _safe_col(row, "central_contacts", "[]") or "[]"
+    try:
+        contacts_list = json.loads(raw_contacts) if isinstance(raw_contacts, str) else raw_contacts
+    except Exception:
+        contacts_list = []
+
     return {
         "nct_id": row["nct_id"],
         "title": row["title"],
@@ -86,6 +142,7 @@ def _row_to_trial_card(
         "cancer_categories": json.loads(row["cancer_categories"] or "[]"),
         "biomarkers": json.loads(row["biomarkers"] or "[]"),
         "has_de_site": bool(row["has_de_site"]),
+        "de_site_status": _safe_col(row, "de_site_status", "") or "",
         "de_counties": json.loads(row["de_counties"] or "[]"),
         "states": json.loads(row["states"] or "[]"),
         "nearest_site": nearest_site,
@@ -97,6 +154,8 @@ def _row_to_trial_card(
         "is_pediatric": bool(row["is_pediatric"]),
         "score": round(score, 4) if score is not None else None,
         "url": f"https://clinicaltrials.gov/study/{row['nct_id']}",
+        "why_stopped": _safe_col(row, "why_stopped", "") or "",
+        "central_contacts": contacts_list,
     }
 
 
@@ -155,6 +214,11 @@ def get_trial_detail(nct_id: str, zip_code: Optional[str] = None) -> Optional[di
         dist = None
         if origin and s["lat"] is not None and s["lon"] is not None:
             dist = round(haversine_miles(origin, (s["lat"], s["lon"])), 1)
+        raw_sc = _safe_col(s, "contacts", "[]") or "[]"
+        try:
+            sc_list = json.loads(raw_sc) if isinstance(raw_sc, str) else raw_sc
+        except Exception:
+            sc_list = []
         site_list.append({
             "facility": s["facility"],
             "city": s["city"],
@@ -163,6 +227,7 @@ def get_trial_detail(nct_id: str, zip_code: Optional[str] = None) -> Optional[di
             "county": s["county"],
             "status": s["status"],
             "distance_miles": dist,
+            "contacts": sc_list,
         })
     site_list.sort(
         key=lambda x: (
@@ -181,6 +246,12 @@ def get_trial_detail(nct_id: str, zip_code: Optional[str] = None) -> Optional[di
             (f"%{q}%",),
         ).fetchall()
         related_pubmed = [dict(r) for r in pm_rows]
+
+    raw_cc = _safe_col(row, "central_contacts", "[]") or "[]"
+    try:
+        cc_list = json.loads(raw_cc) if isinstance(raw_cc, str) else raw_cc
+    except Exception:
+        cc_list = []
 
     return {
         "nct_id": nid,
@@ -210,9 +281,12 @@ def get_trial_detail(nct_id: str, zip_code: Optional[str] = None) -> Optional[di
         "completion_date": row["completion_date"],
         "last_updated": row["last_updated"],
         "has_de_site": bool(row["has_de_site"]),
+        "de_site_status": _safe_col(row, "de_site_status", "") or "",
         "de_counties": json.loads(row["de_counties"] or "[]"),
         "states": json.loads(row["states"] or "[]"),
         "is_pediatric": bool(row["is_pediatric"]),
+        "why_stopped": _safe_col(row, "why_stopped", "") or "",
+        "central_contacts": cc_list,
         "sites": site_list,
         "interventions": [dict(i) for i in intervs],
         "related_pubmed": related_pubmed,
@@ -325,13 +399,19 @@ def get_stats_payload() -> dict[str, Any]:
     }
     de_by_status = {
         r["status"]: r["cnt"]
-        for r in conn.execute("SELECT status, COUNT(*) cnt FROM trials WHERE has_de_site=1 GROUP BY status ORDER BY cnt DESC").fetchall()
+        for r in conn.execute("SELECT status, COUNT(*) cnt FROM trials WHERE has_de_site=1 AND status != 'REMOVED' GROUP BY status ORDER BY cnt DESC").fetchall()
     }
+    try:
+        de_recruiting_sites = conn.execute(
+            "SELECT COUNT(*) FROM trials WHERE has_de_site=1 AND de_site_status='RECRUITING' AND status != 'REMOVED'"
+        ).fetchone()[0]
+    except sqlite3.OperationalError:
+        de_recruiting_sites = de_by_status.get("RECRUITING", 0)
     by_state = {}
     for s in ("Delaware", "Pennsylvania", "Maryland", "New Jersey"):
-        cnt = conn.execute("SELECT COUNT(DISTINCT nct_id) FROM trial_sites WHERE state=?", (s,)).fetchone()[0]
+        cnt = conn.execute("SELECT COUNT(DISTINCT ts.nct_id) FROM trial_sites ts JOIN trials t ON t.nct_id=ts.nct_id WHERE ts.state=? AND t.status != 'REMOVED'", (s,)).fetchone()[0]
         rec = conn.execute(
-            "SELECT COUNT(DISTINCT ts.nct_id) FROM trial_sites ts JOIN trials t ON t.nct_id=ts.nct_id WHERE ts.state=? AND t.status='RECRUITING'",
+            "SELECT COUNT(DISTINCT ts.nct_id) FROM trial_sites ts JOIN trials t ON t.nct_id=ts.nct_id WHERE ts.state=? AND ts.status='RECRUITING' AND t.status != 'REMOVED'",
             (s,),
         ).fetchone()[0]
         by_state[s] = {"total": cnt, "recruiting": rec}
@@ -339,10 +419,10 @@ def get_stats_payload() -> dict[str, Any]:
     de_counties = {}
     for county in ("New Castle", "Kent", "Sussex"):
         tot = conn.execute(
-            "SELECT COUNT(DISTINCT nct_id) FROM trial_sites WHERE state='Delaware' AND county=?", (county,)
+            "SELECT COUNT(DISTINCT ts.nct_id) FROM trial_sites ts JOIN trials t ON t.nct_id=ts.nct_id WHERE ts.state='Delaware' AND ts.county=? AND t.status != 'REMOVED'", (county,)
         ).fetchone()[0]
         rec = conn.execute(
-            "SELECT COUNT(DISTINCT ts.nct_id) FROM trial_sites ts JOIN trials t ON t.nct_id=ts.nct_id WHERE ts.state='Delaware' AND ts.county=? AND t.status='RECRUITING'",
+            "SELECT COUNT(DISTINCT ts.nct_id) FROM trial_sites ts JOIN trials t ON t.nct_id=ts.nct_id WHERE ts.state='Delaware' AND ts.county=? AND ts.status='RECRUITING' AND t.status != 'REMOVED'",
             (county,),
         ).fetchone()[0]
         de_counties[county] = {"total_trials": tot, "recruiting_trials": rec}
@@ -353,10 +433,10 @@ def get_stats_payload() -> dict[str, Any]:
             """
             SELECT ts.facility, ts.city, ts.county,
                    COUNT(DISTINCT ts.nct_id) AS cnt,
-                   COUNT(DISTINCT CASE WHEN t.status='RECRUITING' THEN ts.nct_id END) AS rec
+                   COUNT(DISTINCT CASE WHEN ts.status='RECRUITING' THEN ts.nct_id END) AS rec
             FROM trial_sites ts
             JOIN trials t ON t.nct_id = ts.nct_id
-            WHERE ts.state = 'Delaware' AND ts.facility != ''
+            WHERE ts.state = 'Delaware' AND ts.facility != '' AND t.status != 'REMOVED'
             GROUP BY ts.facility
             ORDER BY cnt DESC
             LIMIT 10
@@ -367,7 +447,7 @@ def get_stats_payload() -> dict[str, Any]:
     # Top cancer categories
     cat_counts: dict[str, int] = {}
     cat_rec: dict[str, int] = {}
-    for r in conn.execute("SELECT cancer_categories, status FROM trials").fetchall():
+    for r in conn.execute("SELECT cancer_categories, status FROM trials WHERE status != 'REMOVED'").fetchall():
         for c in json.loads(r["cancer_categories"] or "[]"):
             cat_counts[c] = cat_counts.get(c, 0) + 1
             if r["status"] == "RECRUITING":
@@ -383,15 +463,21 @@ def get_stats_payload() -> dict[str, Any]:
         for r in conn.execute("SELECT source_type, COUNT(*) cnt FROM chunks GROUP BY source_type").fetchall()
     }
 
+    freshness = get_freshness_info()
     return {
-        "schema_version": meta.get("schema_version", "2.0"),
-        "built_at": meta.get("built_at"),
+        "schema_version": meta.get("schema_version", "2.1"),
+        "built_at": freshness["built_at"],
+        "last_sync_at": freshness["last_sync_at"],
+        "newest_trial_update": freshness["newest_trial_update"],
+        "data_age_days": freshness["data_age_days"],
+        "is_stale": freshness["is_stale"],
+        "db_sha256": freshness["db_sha256"],
         "embedding_backend": meta.get("embedding_backend", ""),
         "totals": {
             "trials": int(meta.get("total_trials", 0)),
             "de_trials": sum(de_by_status.values()),
-            "de_recruiting": de_by_status.get("RECRUITING", 0),
-            "corridor_recruiting": by_state.get("RECRUITING", 0) or by_status.get("RECRUITING", 0),
+            "de_recruiting": de_recruiting_sites,
+            "corridor_recruiting": by_status.get("RECRUITING", 0),
             "pubmed_articles": int(meta.get("total_pubmed", 0)),
             "fda_drugs": int(meta.get("total_fda_drugs", 0)),
             "epi_records": int(meta.get("total_epi_records", 0)),

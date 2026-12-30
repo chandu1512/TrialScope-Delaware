@@ -626,14 +626,98 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
         )
     )
 
+    # Live batch verification on top candidates BEFORE final ranking (privacy-safe: only NCT IDs + cancer/biomarker/state)
+    from app.services.db import get_freshness_info
+    from app.services.live_ctgov import (
+        CLOSED_STATUSES,
+        apply_live_overlay_to_card,
+        fetch_live_batch,
+        format_live_note,
+        live_record_to_card,
+        search_live_missing_recruiting,
+    )
+
+    fresh = get_freshness_info()
+    snapshot_date = fresh["newest_trial_update"]
+    check_pool = results[: max(profile.limit * 2, 40)]
+    live_res = fetch_live_batch([m.trial.nct_id for m in check_pool])
+    checked_live = bool(live_res["ok"])
+    checked_live_at = live_res["checked_live_at"] if checked_live else None
+    live_records = live_res["records"]
+    dropped_closed = 0
+
+    if checked_live:
+        verified_results: list[MatchedTrial] = []
+        for m in results:
+            rec = live_records.get(m.trial.nct_id)
+            if rec:
+                updated_dict = apply_live_overlay_to_card(
+                    m.trial.model_dump(), rec, zip_code=profile.zip_code, de_only=profile.de_only
+                )
+                live_st = (updated_dict.get("status") or "").upper()
+                if not profile.include_active_not_recruiting and live_st in CLOSED_STATUSES:
+                    dropped_closed += 1
+                    continue
+                if profile.de_only and not updated_dict.get("has_de_site"):
+                    dropped_closed += 1
+                    continue
+                if profile.de_only and not updated_dict.get("nearest_site"):
+                    dropped_closed += 1
+                    continue
+                m = m.model_copy(update={"trial": TrialSummaryCard(**updated_dict)})
+            verified_results.append(m)
+        results = verified_results
+
+        # Privacy-safe live search for newly posted recruiting DE trials missing from DB
+        existing_ncts = {m.trial.nct_id for m in results} | set(nids)
+        disc = search_live_missing_recruiting(
+            cancer_types=[profile.cancer_type],
+            biomarkers=profile.biomarkers,
+            state="Delaware",
+            exclude_ids=existing_ncts,
+            limit=3,
+        )
+        if disc["ok"] and disc["items"]:
+            for rec in disc["items"]:
+                card_d = live_record_to_card(rec, zip_code=profile.zip_code, score=0.60, de_only=profile.de_only)
+                if profile.de_only and not card_d.get("nearest_site"):
+                    continue
+                results.append(
+                    MatchedTrial(
+                        trial=TrialSummaryCard(**card_d),
+                        match_score=60,
+                        overall_fit="possible_match",
+                        checks=[
+                            CriterionCheck(criterion="Status", status="pass", detail=f"Newly posted live ({rec['overall_status']})"),
+                            CriterionCheck(criterion="Protocol review", status="review", detail="Fetched live from ClinicalTrials.gov — review full eligibility on the official record"),
+                        ],
+                        questions_for_doctor=[f"Does this newly updated study ({rec['nct_id']}) fit my diagnosis and prior treatments?"],
+                    )
+                )
+
+    results.sort(
+        key=lambda m: (
+            tier_order[m.overall_fit],
+            -m.match_score,
+            -(1 if m.trial.has_de_site else 0),
+            m.trial.distance_miles if m.trial.distance_miles is not None else 999,
+        )
+    )
+
     actionable = [m for m in results if m.overall_fit != "needs_review"]
     review_only = [m for m in results if m.overall_fit == "needs_review"]
     displayed = results if profile.include_needs_review else actionable
+    live_status_note = format_live_note(checked_live, checked_live_at, snapshot_date)
 
     return MatchResponse(
         profile_summary=profile.model_dump(),
         total_candidates_screened=screened,
         hidden_review_count=0 if profile.include_needs_review else len(review_only),
+        dropped_closed_count=dropped_closed,
+        checked_live=checked_live,
+        checked_live_at=checked_live_at,
+        live_status_note=live_status_note,
+        snapshot_date=snapshot_date,
         matches=displayed[: profile.limit],
         disclaimer=(
             "Pre-screening checks protocol titles, metadata, and inclusion/exclusion text — it is NOT a clinical "

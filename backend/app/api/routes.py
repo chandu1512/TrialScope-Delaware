@@ -15,11 +15,20 @@ from app.services.db import (
     get_drug_detail,
     get_drugs_list,
     get_epidemiology_payload,
+    get_freshness_info,
     get_stats_payload,
     get_trial_detail,
     search_trials_structured,
 )
 from app.services.eligibility import match_patient_to_trials
+from app.services.live_ctgov import (
+    CLOSED_STATUSES,
+    apply_live_overlay_to_card,
+    fetch_live_batch,
+    format_live_note,
+    live_record_to_card,
+    search_live_missing_recruiting,
+)
 from app.services.rag import answer_question, stream_answer
 
 router = APIRouter()
@@ -29,6 +38,7 @@ router = APIRouter()
 @router.get("/health")
 def health():
     stats = get_stats_payload()
+    fresh = get_freshness_info()
     return {
         "status": "ok",
         "version": settings.APP_VERSION,
@@ -36,7 +46,12 @@ def health():
         "trials": stats["totals"]["trials"],
         "de_trials": stats["totals"]["de_trials"],
         "llm_provider": stats["llm_provider"],
-        "built_at": stats["built_at"],
+        "built_at": fresh["built_at"],
+        "last_sync_at": fresh["last_sync_at"],
+        "newest_trial_update": fresh["newest_trial_update"],
+        "data_age_days": fresh["data_age_days"],
+        "is_stale": fresh["is_stale"],
+        "db_sha256": fresh["db_sha256"],
     }
 
 
@@ -75,7 +90,7 @@ def list_trials(
     limit: int = Query(default=24, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ):
-    return search_trials_structured(
+    out = search_trials_structured(
         q=q,
         status=status,
         de_only=de_only,
@@ -89,6 +104,49 @@ def list_trials(
         limit=limit,
         offset=offset,
     )
+    fresh = get_freshness_info()
+    snapshot_date = fresh["newest_trial_update"]
+    items = out.get("items") or []
+    nct_ids = [c["nct_id"] for c in items]
+
+    live_res = fetch_live_batch(nct_ids)
+    checked_live = bool(live_res["ok"])
+    checked_live_at = live_res["checked_live_at"] if checked_live else None
+    live_records = live_res["records"]
+
+    updated_items = []
+    wants_open_only = status.upper() in ("RECRUITING", "ENROLLING_BY_INVITATION")
+    dropped_closed = 0
+    for c in items:
+        rec = live_records.get(c["nct_id"])
+        if rec and checked_live:
+            c = apply_live_overlay_to_card(c, rec, zip_code=zip_code, de_only=de_only)
+            if wants_open_only and (c.get("status") or "").upper() in CLOSED_STATUSES:
+                dropped_closed += 1
+                continue
+        updated_items.append(c)
+
+    # Small privacy-safe live search for newly posted recruiting trials missing from DB
+    if checked_live and wants_open_only and cancer_type and offset == 0:
+        search_state = "Delaware" if de_only else (state or "Delaware")
+        disc = search_live_missing_recruiting(
+            cancer_types=[cancer_type],
+            biomarkers=[biomarker] if biomarker else [],
+            state=search_state,
+            exclude_ids={c["nct_id"] for c in updated_items},
+            limit=3,
+        )
+        if disc["ok"]:
+            for rec in disc["items"]:
+                updated_items.insert(0, live_record_to_card(rec, zip_code=zip_code, de_only=de_only))
+
+    out["items"] = updated_items[:limit]
+    out["checked_live"] = checked_live
+    out["checked_live_at"] = checked_live_at
+    out["snapshot_date"] = snapshot_date
+    out["dropped_closed_count"] = dropped_closed
+    out["live_status_note"] = format_live_note(checked_live, checked_live_at, snapshot_date)
+    return out
 
 
 @router.get("/api/trials/{nct_id}")
