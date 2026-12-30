@@ -10,8 +10,13 @@ import {
   ExternalLink,
   RotateCcw,
   ArrowUpRight,
+  Mic,
+  MicOff,
+  Volume2,
+  Square,
 } from 'lucide-react'
 import { api, statusMeta } from '../api'
+import { getSpeechRecognition, isTtsSupported, speakText, stopSpeaking } from '../utils/voice'
 
 const EXAMPLE_QUESTIONS = [
   'Are there breast cancer trials recruiting near Newark, Delaware?',
@@ -141,19 +146,149 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
   const [cancerFilter, setCancerFilter] = useState('')
   const [zipCode, setZipCode] = useState('19713')
   const [latestCards, setLatestCards] = useState([])
+  const [voiceMode, setVoiceMode] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [speakingIdx, setSpeakingIdx] = useState(null)
+  const [voiceError, setVoiceError] = useState('')
   const endRef = useRef(null)
+  const recognitionRef = useRef(null)
+  const voiceModeRef = useRef(false)
+  const spokenTextRef = useRef('')
+
+  const sttSupported = Boolean(getSpeechRecognition())
+  const ttsSupported = isTtsSupported()
+
+  useEffect(() => {
+    voiceModeRef.current = voiceMode
+  }, [voiceMode])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, loading])
 
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop()
+      } catch {
+        // ignore
+      }
+      stopSpeaking()
+    }
+  }, [])
+
+  const stopAllVoice = () => {
+    try {
+      recognitionRef.current?.stop()
+    } catch {
+      // ignore
+    }
+    setListening(false)
+    stopSpeaking()
+    setSpeakingIdx(null)
+  }
+
+  const toggleSpeakMessage = (idx, text) => {
+    if (speakingIdx === idx) {
+      stopSpeaking()
+      setSpeakingIdx(null)
+      return
+    }
+    setVoiceError('')
+    speakText(text, {
+      onStart: () => setSpeakingIdx(idx),
+      onEnd: () => setSpeakingIdx((curr) => (curr === idx ? null : curr)),
+      onError: (msg) => setVoiceError(msg),
+    })
+  }
+
+  const startListening = () => {
+    const Recognition = getSpeechRecognition()
+    if (!Recognition) {
+      setVoiceError('Voice input works best in Chrome, Edge, or Safari.')
+      return
+    }
+    stopSpeaking()
+    setSpeakingIdx(null)
+    setVoiceError('')
+
+    try {
+      const rec = new Recognition()
+      rec.lang = 'en-US'
+      rec.continuous = false
+      rec.interimResults = true
+      spokenTextRef.current = ''
+
+      rec.onstart = () => setListening(true)
+      rec.onresult = (event) => {
+        let transcript = ''
+        for (let i = 0; i < event.results.length; i += 1) {
+          transcript += event.results[i][0].transcript
+        }
+        spokenTextRef.current = transcript.trim()
+        setInput(transcript)
+      }
+      rec.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setVoiceError('Microphone access was blocked. Please allow mic permission in your browser.')
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          setVoiceError('Could not capture voice input. Try again.')
+        }
+        setListening(false)
+      }
+      rec.onend = () => {
+        setListening(false)
+        const finalText = spokenTextRef.current
+        spokenTextRef.current = ''
+        if (finalText && voiceModeRef.current) {
+          sendMessage(finalText)
+        }
+      }
+
+      recognitionRef.current = rec
+      rec.start()
+    } catch {
+      setVoiceError('Could not start microphone listening.')
+      setListening(false)
+    }
+  }
+
+  const toggleListening = () => {
+    if (listening) {
+      try {
+        recognitionRef.current?.stop()
+      } catch {
+        // ignore
+      }
+      setListening(false)
+    } else {
+      startListening()
+    }
+  }
+
+  const toggleVoiceMode = () => {
+    const next = !voiceMode
+    setVoiceMode(next)
+    setVoiceError('')
+    if (next) {
+      if (sttSupported) startListening()
+      else if (!ttsSupported) setVoiceError('Voice mode is not supported in this browser.')
+    } else {
+      stopAllVoice()
+    }
+  }
+
   const sendMessage = async (presetText) => {
     const question = (presetText ?? input).trim()
     if (!question || loading) return
+    stopSpeaking()
+    setSpeakingIdx(null)
+    setVoiceError('')
     setInput('')
 
     const history = messages.slice(-6).map((m) => ({ role: m.role, content: m.text }))
     const assistantIdx = messages.length + 1
+    let fullText = ''
 
     setMessages((prev) => [
       ...prev,
@@ -184,6 +319,7 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
             )
           },
           onToken: (tok) => {
+            fullText += tok
             setMessages((prev) =>
               prev.map((m, i) => (i === assistantIdx ? { ...m, text: m.text + tok } : m))
             )
@@ -196,6 +332,12 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
                   : m
               )
             )
+            if (voiceModeRef.current && isTtsSupported() && fullText.trim()) {
+              speakText(fullText, {
+                onStart: () => setSpeakingIdx(assistantIdx),
+                onEnd: () => setSpeakingIdx((curr) => (curr === assistantIdx ? null : curr)),
+              })
+            }
           },
         }
       )
@@ -277,17 +419,34 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
               </>
             )}
           </div>
-          {messages.length > 0 && (
-            <button
-              onClick={() => {
-                setMessages([])
-                setLatestCards([])
-              }}
-              className="inline-flex items-center gap-1 text-[12px] text-[#5a6672] hover:text-[#182026] cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Start over
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {(sttSupported || ttsSupported) && (
+              <button
+                onClick={toggleVoiceMode}
+                title="When on, voice input sends automatically and answers are read aloud"
+                className={`inline-flex items-center gap-1.5 text-[12px] px-2.5 py-1 rounded border transition cursor-pointer ${
+                  voiceMode
+                    ? 'bg-[#0d5c63] border-[#0d5c63] text-white font-medium'
+                    : 'bg-white border-[#d6d2c8] text-[#43505c] hover:border-[#b8b2a5]'
+                }`}
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Voice mode{voiceMode ? ' on' : ''}</span>
+              </button>
+            )}
+            {messages.length > 0 && (
+              <button
+                onClick={() => {
+                  stopAllVoice()
+                  setMessages([])
+                  setLatestCards([])
+                }}
+                className="inline-flex items-center gap-1 text-[12px] text-[#5a6672] hover:text-[#182026] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Start over
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Scrollable Area */}
@@ -363,18 +522,37 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
                             </div>
                           )}
                           {msg.grounding && (
-                            <div
-                              className="text-[11px] text-[#66727f] mono"
-                              title={msg.grounding.safety_note || ''}
-                            >
-                              {msg.grounding.verified_ids.length}/{msg.grounding.cited_ids.length || msg.sources.length} citations matched source records
-                              {msg.retrievalMs !== undefined ? ` · ${msg.retrievalMs} ms` : ''}
-                              {msg.grounding.provider === 'extractive_fallback'
-                                ? ' · grounded summary mode'
-                                : ` · ${msg.grounding.provider} (${msg.grounding.model})`}
-                              {msg.grounding.provider === 'extractive_fallback' && msg.grounding.safety_note?.includes('Fallback used')
-                                ? ` · ${msg.grounding.safety_note.split('Fallback used ')[1]}`
-                                : ''}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div
+                                className="text-[11px] text-[#66727f] mono"
+                                title={msg.grounding.safety_note || ''}
+                              >
+                                {msg.grounding.verified_ids.length}/{msg.grounding.cited_ids.length || msg.sources.length} citations matched source records
+                                {msg.retrievalMs !== undefined ? ` · ${msg.retrievalMs} ms` : ''}
+                                {msg.grounding.provider === 'extractive_fallback'
+                                  ? ' · grounded summary mode'
+                                  : ` · ${msg.grounding.provider} (${msg.grounding.model})`}
+                                {msg.grounding.provider === 'extractive_fallback' && msg.grounding.safety_note?.includes('Fallback used')
+                                  ? ` · ${msg.grounding.safety_note.split('Fallback used ')[1]}`
+                                  : ''}
+                              </div>
+                              {ttsSupported && !msg.streaming && msg.text && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSpeakMessage(i, msg.text)}
+                                  className={`inline-flex items-center gap-1 text-[11.5px] font-medium px-2 py-0.5 rounded border transition cursor-pointer ${
+                                    speakingIdx === i
+                                      ? 'bg-[#e6f1f1] border-[#0d5c63] text-[#0d5c63]'
+                                      : 'bg-white border-[#dad6cc] text-[#43505c] hover:border-[#0d5c63] hover:text-[#0d5c63]'
+                                  }`}
+                                >
+                                  {speakingIdx === i ? (
+                                    <><Square className="w-3 h-3 fill-current" /> Stop</>
+                                  ) : (
+                                    <><Volume2 className="w-3 h-3" /> Listen</>
+                                  )}
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -393,6 +571,33 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
           className="px-4 sm:px-7 py-3 border-t"
           style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
         >
+          {(listening || speakingIdx !== null || voiceError) && (
+            <div className="max-w-3xl mx-auto mb-2 flex items-center justify-between gap-2 text-[12px] px-3 py-1.5 rounded-md border"
+              style={{
+                background: voiceError ? 'var(--brick-soft)' : listening ? '#fbeef0' : 'var(--accent-soft)',
+                borderColor: voiceError ? 'var(--brick-border)' : listening ? '#e5bdbd' : 'var(--accent-border)',
+                color: voiceError ? 'var(--brick)' : listening ? '#9c2f2f' : 'var(--accent)',
+              }}
+            >
+              <span className="inline-flex items-center gap-2">
+                {listening && <span className="w-2 h-2 rounded-full bg-[#9c2f2f] animate-pulse" />}
+                {voiceError
+                  ? voiceError
+                  : listening
+                  ? 'Listening… speak your question clearly, then pause to finish.'
+                  : 'Reading answer aloud…'}
+              </span>
+              {(listening || speakingIdx !== null) && (
+                <button
+                  type="button"
+                  onClick={stopAllVoice}
+                  className="text-[11.5px] font-medium underline cursor-pointer shrink-0"
+                >
+                  Stop
+                </button>
+              )}
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -404,10 +609,26 @@ export default function NavigatorTab({ stats, onOpenTrial, savedIds, onToggleSav
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={loading}
-              placeholder="Ask about a cancer type, hospital, biomarker, or drug..."
+              placeholder={listening ? 'Listening…' : 'Ask about a cancer type, hospital, biomarker, or drug...'}
               className="flex-1 rounded-md px-3.5 py-2.5 text-[14px] text-[#182026] placeholder-[#828c96] border outline-none transition focus:border-[#0d5c63]"
-              style={{ background: 'var(--bg-page)', borderColor: 'var(--border-strong)' }}
+              style={{ background: 'var(--bg-page)', borderColor: listening ? '#9c2f2f' : 'var(--border-strong)' }}
             />
+            {sttSupported && (
+              <button
+                type="button"
+                onClick={toggleListening}
+                disabled={loading}
+                aria-label={listening ? 'Stop listening' : 'Speak your question'}
+                title={listening ? 'Stop listening' : 'Speak your question'}
+                className={`px-3 py-2.5 rounded-md border inline-flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
+                  listening
+                    ? 'bg-[#9c2f2f] border-[#9c2f2f] text-white'
+                    : 'bg-white border-[#cbc6ba] text-[#43505c] hover:border-[#0d5c63] hover:text-[#0d5c63]'
+                }`}
+              >
+                {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+            )}
             <button
               type="submit"
               disabled={loading || !input.trim()}
