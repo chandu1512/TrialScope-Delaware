@@ -201,6 +201,36 @@ def _sanitize_cost_claims(answer: str, context: str) -> tuple[str, bool]:
     return (cleaned + note).strip(), True
 
 
+_MILEAGE_RE = re.compile(r"\s*\((?:about|approx\.?|roughly|~|≈)?\s*(\d+(?:\.\d+)?)\s*(?:mi|miles?)(?:\s+away|\s+from[^)]*)?\)|\b(?:about|approx\.?|roughly|~|≈)\s*(\d+(?:\.\d+)?)\s*(?:mi|miles?)\b", re.I)
+
+
+def _verify_distances(answer: str, card_map: dict[str, dict[str, Any]]) -> tuple[str, bool]:
+    """Guardrail: remove hallucinated/mismatched mileage claims not within ±1.2 mi of computed DB distances."""
+    valid_miles: list[float] = []
+    for c in card_map.values():
+        dm = c.get("distance_miles")
+        if dm is not None:
+            valid_miles.append(float(dm))
+
+    flagged = False
+
+    def _check(m: re.Match[str]) -> str:
+        nonlocal flagged
+        raw = m.group(1) or m.group(2)
+        try:
+            val = float(raw)
+        except ValueError:
+            return m.group(0)
+        if valid_miles and any(abs(val - vm) <= 1.2 for vm in valid_miles):
+            return m.group(0)
+        flagged = True
+        return ""
+
+    cleaned = _MILEAGE_RE.sub(_check, answer)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    return cleaned.strip(), flagged
+
+
 def _extractive_fallback(
     question: str,
     results: list[dict[str, Any]],
@@ -492,6 +522,7 @@ def answer_question(req: AskRequest) -> AskResponse:
     # Normalize/strip duplicate lenticular citation brackets (e.g. 【NCT05929768】) emitted by some models
     answer_text = re.sub(r"\s*【[^】]+】", "", answer_text).strip()
     answer_text, cost_sanitized = _sanitize_cost_claims(answer_text, context)
+    answer_text, dist_sanitized = _verify_distances(answer_text, card_map)
 
     # Proactive factual cost caveat if patient asked about cost/no money and record lacks billing details
     from app.services.retriever import extract_clinical_entities as _extract_ent
@@ -510,6 +541,19 @@ def answer_question(req: AskRequest) -> AskResponse:
     cited, verified, unverified, precision = _verify_citations(
         answer_text, sources, allowed_ids, alias_to_canonical=alias_to_canonical
     )
+    # Include DE-CENTERS source chip when retrieved and the answer names Delaware cancer centers from it
+    if (
+        "DE-CENTERS" in allowed_ids
+        and "DE-CENTERS" not in verified
+        and any(h in answer_text.lower() for h in ("helen f. graham", "helen f graham", "bayhealth cancer", "beebe medical center"))
+    ):
+        if "DE-CENTERS" not in cited:
+            cited.append("DE-CENTERS")
+        verified.append("DE-CENTERS")
+        for s in sources:
+            if s.id.upper() == "DE-CENTERS":
+                s.verified_in_answer = True
+
     safety_note = (
         f"Verified {len(verified)}/{len(cited)} cited source IDs against retrieved context."
         if cited
@@ -519,6 +563,8 @@ def answer_question(req: AskRequest) -> AskResponse:
         safety_note += f" Warning: {len(unverified)} unverified ID(s) flagged."
     if cost_sanitized:
         safety_note += " Removed unverified free/no-cost claim not present in trial record."
+    if dist_sanitized:
+        safety_note += " Removed unverified distance estimate not matching computed site mileage."
     if llm_note:
         safety_note += f" {llm_note}"
 

@@ -188,21 +188,49 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
         if not primary_cancer_match and not is_basket:
             continue
 
-        # Nearest site distance calculation
+        # Nearest active site distance calculation (never point a patient to a terminated/withdrawn/completed site)
         sites = site_map.get(nid, [])
+        closed_site_statuses = {"TERMINATED", "WITHDRAWN", "COMPLETED", "SUSPENDED", "NO_LONGER_AVAILABLE"}
+        open_sites = [s for s in sites if (s["status"] or "").upper() not in closed_site_statuses]
+        candidate_sites = open_sites if open_sites else []
+        if not candidate_sites and r["status"] in ("RECRUITING", "ENROLLING_BY_INVITATION") and sites:
+            # All known sites are individually closed — do not surface as a recruiting match
+            continue
+
+        best_tier = 99
         best_dist = None
         nearest_site = None
-        for s in sites:
-            label = f"{s['facility'] or 'Clinical Site'} — {s['city']}, {s['state']}"
+        for s in (candidate_sites if candidate_sites else sites):
+            fac = (s["facility"] or "Clinical Site").strip()
+            is_url = fac.lower().startswith(("http://", "https://", "www."))
+            if is_url:
+                fac = "Multiple / Remote Sites"
+            is_generic = is_url or fac.lower() in ("research site", "clinical site", "study site", "multiple / remote sites", "")
+            s_status = (s["status"] or "").upper()
+            label = f"{fac} — {s['city']}, {s['state']}"
+            if s_status and s_status != "RECRUITING":
+                label += f" ({s_status.replace('_', ' ').title()})"
+            d = None
             if origin and s["lat"] is not None and s["lon"] is not None:
                 d = haversine_miles(origin, (s["lat"], s["lon"]))
-                if best_dist is None or d < best_dist:
+            if d is not None and d > profile.max_miles:
+                continue
+            tier = (
+                0 if (s_status == "RECRUITING" and not is_generic)
+                else 1 if (s_status == "RECRUITING")
+                else 2 if not is_generic
+                else 3
+            )
+            if (tier < best_tier) or (
+                tier == best_tier and d is not None and (best_dist is None or d < best_dist)
+            ) or (nearest_site is None and d is None):
+                best_tier = tier
+                if d is not None:
                     best_dist = d
-                    nearest_site = label
-            elif nearest_site is None:
                 nearest_site = label
 
-        if best_dist is not None and best_dist > profile.max_miles:
+        if origin and sites and nearest_site is None:
+            # Every open site was outside max_miles
             continue
 
         # Age / Sex hard disqualifiers
@@ -344,11 +372,17 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                 if (BM_MATCH_RE.get(bm) and BM_MATCH_RE[bm].search(positive_bio_blob))
                 or re.search(re.escape(bm.replace("+", "")), positive_bio_blob, re.I)
             ]
-            # Explicit TNBC vs ER+/HR+/HER2+ receptor conflict in study title/conditions
+            # Explicit mutually exclusive breast receptor conflicts in study title/conditions
             tnbc_conflict = (
                 "TNBC" in patient_bms_upper
                 and bool(ER_HER2_POS_RE.search(primary_blob))
                 and not bool(TNBC_TITLE_RE.search(primary_blob))
+            )
+            non_tnbc_conflict = (
+                ("HER2+" in patient_bms_upper or "HR+/ER+" in patient_bms_upper)
+                and "TNBC" not in patient_bms_upper
+                and bool(TNBC_TITLE_RE.search(primary_blob))
+                and not bool(ER_HER2_POS_RE.search(primary_blob))
             )
             if tnbc_conflict:
                 score_cap = min(score_cap, 38)
@@ -359,6 +393,17 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
                         status="fail",
                         detail="Receptor conflict: trial targets ER+/HR+/HER2+ disease, not TNBC",
                         evidence=_extract_snippet(primary_blob, ER_HER2_POS_RE),
+                    )
+                )
+            elif non_tnbc_conflict:
+                score_cap = min(score_cap, 38)
+                hard_mismatch = True
+                checks.append(
+                    CriterionCheck(
+                        criterion="Biomarkers",
+                        status="fail",
+                        detail="Receptor conflict: trial targets triple-negative (TNBC) disease, not ER+/HR+/HER2+",
+                        evidence=_extract_snippet(primary_blob, TNBC_TITLE_RE),
                     )
                 )
             elif matched_bms:
@@ -398,15 +443,16 @@ def match_patient_to_trials(profile: PatientProfile) -> MatchResponse:
             else:
                 checks.append(CriterionCheck(criterion="Biomarkers", status="pass", detail="No biomarker restriction specified"))
 
-        # 7. ECOG & Prior therapy check
+        # 7. ECOG & Prior therapy check (handles "0-2", "0, 1, or 2", "<= 2", "0 or 1")
         if profile.ecog is not None:
-            ecog_m = re.search(r"ecog[^.\n]{0,40}?([0-4])\s*(?:or\s*less|[-–to]+\s*([0-4]))?", inc_text, re.I)
+            ecog_m = re.search(r"ecog[^.\n]{0,55}?(?:<=|≤|of|score|status)?\s*([0-4](?:\s*(?:,|or|[-–]|to)\s*[0-4])*)", inc_text, re.I)
             if ecog_m:
-                max_ecog = int(ecog_m.group(2) or ecog_m.group(1))
-                if profile.ecog <= max_ecog:
+                ecog_nums = [int(d) for d in re.findall(r"[0-4]", ecog_m.group(1))]
+                max_ecog = max(ecog_nums) if ecog_nums else None
+                if max_ecog is not None and profile.ecog <= max_ecog:
                     score += 4
                     checks.append(CriterionCheck(criterion="ECOG", status="pass", detail=f"ECOG {profile.ecog} fits threshold (<= {max_ecog})", evidence=ecog_m.group(0)[:100]))
-                else:
+                elif max_ecog is not None:
                     score_cap = min(score_cap, 48)
                     hard_mismatch = True
                     checks.append(CriterionCheck(criterion="ECOG", status="warn", detail=f"ECOG {profile.ecog} may exceed limit (<= {max_ecog})", evidence=ecog_m.group(0)[:100]))

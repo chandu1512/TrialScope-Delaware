@@ -199,3 +199,57 @@ def test_cost_hallucination_guardrail():
     assert flagged2 is False
     assert "at no charge" in cleaned2.lower()
 
+
+def test_distance_hallucination_guardrail():
+    from app.services.rag import _verify_distances
+
+    cards = {"NCT06686771": {"distance_miles": 35.4}}
+    bad = "Recruiting in Easton, PA (≈30 mi) and Philadelphia (35.4 mi)."
+    cleaned, flagged = _verify_distances(bad, cards)
+    assert flagged is True
+    assert "30 mi" not in cleaned
+    assert "35.4 mi" in cleaned
+
+
+def test_bidirectional_breast_receptor_conflict():
+    """HER2+ patient must not get TNBC-only trials marked as strong/possible matches."""
+    r = client.post(
+        "/api/match",
+        json={
+            "cancer_type": "Breast",
+            "stage": "Stage II",
+            "biomarkers": ["HER2+"],
+            "age": 52,
+            "sex": "FEMALE",
+            "ecog": 1,
+            "zip_code": "19713",
+            "max_miles": 60,
+            "limit": 50,
+        },
+    )
+    assert r.status_code == 200
+    for m in r.json()["matches"]:
+        title_l = m["trial"]["title"].lower()
+        if "triple-negative" in title_l or "triple negative" in title_l or "tnbc" in title_l:
+            assert m["match_score"] < 50
+            assert m["overall_fit"] == "needs_review"
+
+
+def test_lung_treatment_query_demotes_surveys():
+    """Generic lung cancer treatment query must not put community-engagement surveys at #1."""
+    r = client.post(
+        "/api/ask",
+        json={
+            "question": (
+                "I'm 25 years old and I have lung cancer and hospital treatment is very expensive "
+                "so suggest clinical trials so I can get treatment"
+            )
+        },
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert "Cost note:" in data["answer"]
+    assert len(data["trial_cards"]) > 0
+    assert "community engagement" not in data["trial_cards"][0]["title"].lower()
+
+

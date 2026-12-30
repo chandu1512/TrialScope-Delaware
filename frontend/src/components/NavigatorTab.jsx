@@ -654,6 +654,20 @@ export default function NavigatorTab({ stats, evals, onOpenTrial, onNavigateTab,
                               )}
                             </div>
                           )}
+                          {msg.grounding?.safety_note &&
+                            /(Warning:|Removed |flagged)/i.test(msg.grounding.safety_note) && (
+                              <div
+                                className="rounded-md px-2.5 py-1.5 border text-[11.5px] leading-snug"
+                                style={{
+                                  background: 'var(--ochre-soft)',
+                                  borderColor: 'var(--ochre-border)',
+                                  color: '#7a4f10',
+                                }}
+                              >
+                                <strong className="font-semibold">Safety check:</strong>{' '}
+                                {msg.grounding.safety_note}
+                              </div>
+                            )}
                         </div>
                       )}
                     </div>

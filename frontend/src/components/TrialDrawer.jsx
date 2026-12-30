@@ -299,7 +299,18 @@ export default function TrialDrawer({ nctId, zipCode, onClose, isSaved, onToggle
 
               {activeSubTab === 'sites' && (
                 <div className="divide-y rounded-md border" style={{ borderColor: 'var(--border)' }}>
-                  {detail.sites?.map((s, i) => (
+                  {detail.sites?.map((s, i) => {
+                    const rawFac = (s.facility || 'Clinical site').trim()
+                    const displayFac = /^https?:\/\/|^www\./i.test(rawFac) ? 'Multiple / Remote Sites' : rawFac
+                    const stRaw = (s.status || '').toUpperCase()
+                    const stLabel = stRaw ? stRaw.replace(/_/g, ' ').toLowerCase() : ''
+                    const stColor =
+                      stRaw === 'RECRUITING'
+                        ? 'text-[#1f6f4a] font-medium'
+                        : stRaw === 'NOT_YET_RECRUITING'
+                        ? 'text-[#8c5a13] font-medium'
+                        : 'text-[#9c2f2f]'
+                    return (
                     <div
                       key={i}
                       className="p-3 flex items-start justify-between gap-3 text-xs"
@@ -308,7 +319,7 @@ export default function TrialDrawer({ nctId, zipCode, onClose, isSaved, onToggle
                       <div>
                         <div className="font-semibold text-[#182026] flex items-center gap-1.5">
                           <MapPin className={`w-3.5 h-3.5 shrink-0 ${s.state === 'Delaware' ? 'text-[#1f6f4a]' : 'text-[#66727f]'}`} />
-                          {s.facility || 'Clinical site'}
+                          {displayFac}
                         </div>
                         <div className="text-[#5a6672] mt-0.5 pl-5">
                           {s.city}, {s.state} {s.zip} {s.county ? `· ${s.county} County` : ''}
@@ -318,10 +329,11 @@ export default function TrialDrawer({ nctId, zipCode, onClose, isSaved, onToggle
                         {s.distance_miles !== null && s.distance_miles !== undefined && (
                           <div className="mono text-[#0d5c63] font-medium">{s.distance_miles} mi</div>
                         )}
-                        {s.status && <div className="text-[11px] text-[#66727f] mt-0.5">{s.status.replace(/_/g, ' ').toLowerCase()}</div>}
+                        {stLabel && <div className={`text-[11px] mt-0.5 ${stColor}`}>{stLabel}</div>}
                       </div>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
 

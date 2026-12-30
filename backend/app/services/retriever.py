@@ -668,6 +668,23 @@ class HybridRetriever:
                 elif r["status"] == "RECRUITING":
                     score *= 1.15
 
+                # When a patient asks for treatment trials, gently demote surveys/community-engagement studies
+                asks_non_tx = any(
+                    w in ql for w in ("survey", "questionnaire", "registry", "community engagement", "observational", "biobank", "quality of life", "adherence")
+                )
+                if intent["wants_trials"] and not asks_non_tx and not intent["nct_ids"]:
+                    if any(w in title_l for w in ("community engagement", "questionnaire", "survey", "biobank", "specimen repository", "focus group")):
+                        score *= 0.30
+
+                # When user says generic "lung cancer" without specifying small-cell, avoid skewing 4:1 to SCLC (~15% of lung cancers)
+                if "Lung" in intent["cancer_types"] and not any(w in ql for w in ("small cell", "small-cell", "sclc")):
+                    is_sclc = bool(re.search(r"\bsmall[- ]cell\b|\bsclc\b", title_l)) and not bool(re.search(r"\bnon[- ]small[- ]cell\b|\bnsclc\b", title_l))
+                    is_nsclc = bool(re.search(r"\bnon[- ]small[- ]cell\b|\bnsclc\b", title_l))
+                    if is_nsclc:
+                        score *= 1.18
+                    elif is_sclc:
+                        score *= 0.78
+
             # Normalize to readable 0..1 scale relative to top RRF (~0.045)
             meta = json.loads(r["metadata_json"] or "{}")
             reranked.append(
