@@ -132,7 +132,7 @@ BIOMARKER_QUERY_MAP: dict[str, list[str]] = {
 }
 
 _COST_QUERY_RE = re.compile(
-    r"\b(no money|any money|money|free|cost|costs|afford|price|pay|paying|insurance|financial|charge|expense|broke|uninsured)\b",
+    r"\b(no money|any money|money|free|cost|costs|afford|affordable|price|pay|paying|insurance|financial|charge|expense|expensive|bill|bills|broke|uninsured)\b",
     re.I,
 )
 
@@ -645,8 +645,14 @@ class HybridRetriever:
                     if hosp in ql and hosp in text_l:
                         score *= 1.55
                         break
+                names_other_state = any(
+                    w in ql
+                    for w in ("pennsylvania", "philadelphia", "philly", "pittsburgh", "maryland", "baltimore", "bethesda", "new jersey", "jersey", "new brunswick", "hackensack", "pa ", "md ", "nj ")
+                )
                 if intent["wants_de"] and r["has_de_site"]:
                     score *= 1.42
+                elif intent["wants_trials"] and not intent["nct_ids"] and not names_other_state and r["has_de_site"]:
+                    score *= 1.32
                 wants_historical = bool(intent["nct_ids"]) or any(
                     w in ql for w in ("completed", "past trial", "closed", "terminated", "withdrawn", "previous", "history", "results of")
                 )

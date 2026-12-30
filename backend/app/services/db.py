@@ -41,7 +41,10 @@ def _row_to_trial_card(
         enriched = []
         for s in sites:
             fac = (s["facility"] or "Clinical Site").strip()
-            is_generic = fac.lower() in ("research site", "clinical site", "study site", "")
+            is_url = fac.lower().startswith(("http://", "https://", "www."))
+            if is_url:
+                fac = "Multiple / Remote Sites"
+            is_generic = is_url or fac.lower() in ("research site", "clinical site", "study site", "multiple / remote sites", "")
             s_status = (s["status"] or "").upper()
             label = f"{fac} — {s['city']}, {s['state']}"
             if s_status and s_status != "RECRUITING":

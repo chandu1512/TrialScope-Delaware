@@ -49,7 +49,7 @@ GROUNDING RULES:
 2. Cite each source inline ONCE using standard square brackets from the context: [NCT01234567], [PMID:12345678], [FDA:pembrolizumab], [DE-SCP:Site:metric], or [DE-CENTERS]. NEVER repeat an ID at the end of a bullet and NEVER use 【...】 brackets.
 3. Never diagnose, prescribe, or guarantee eligibility.
 4. COST & FINANCIAL QUESTIONS: Never say a trial, drug, or study visit is "free", "at no charge", "no cost", or "covered" unless the retrieved context literally states those words about billing/cost (do NOT confuse "cancer-free" or "progression-free" with cost). If asked about cost or having no money, explain kindly that these records don't confirm coverage or out-of-pocket costs and suggest asking the study coordinator whether study drugs are supplied and about financial assistance.
-5. EXACT SITES & HONEST STATUS: Copy hospital/site names verbatim from the "Sites (exact)" line in the context. If a site says "(Not yet recruiting)", do NOT call it "recruiting" — tell the user honestly that it is not open yet at that location."""
+5. EXACT SITES, DISTANCES & HONEST STATUS: Copy hospital/site names verbatim from the "Nearest site" / "Other sites" lines in the context. If a site says "(Not yet recruiting)", do NOT call it "recruiting" — say honestly that it is not open yet there. ONLY state a mileage if it appears verbatim next to that exact site; never estimate or guess distances for other cities."""
 
 # Phrases that could indicate ungrounded "free trial" claims (excluding survival terms)
 _UNGROUNDED_COST_CLAIM_RE = re.compile(
@@ -136,12 +136,15 @@ def _build_context_and_sources(
         if st == "clinical_trial" and card_map and sid in card_map:
             card = card_map[sid]
             top_sites = card.get("top_sites") or ([card["nearest_site"]] if card.get("nearest_site") else [])
-            site_line = "; ".join(top_sites) if top_sites else "Not listed"
+            nearest = top_sites[0] if top_sites else "Not listed"
             dist_note = f" ({card['distance_miles']} mi)" if card.get("distance_miles") is not None else ""
+            others = "; ".join(top_sites[1:]) if len(top_sites) > 1 else ""
             header += (
                 f"\nStatus: {card.get('status', 'UNKNOWN')} | Phase: {card.get('phase', 'N/A')}"
-                f"\nSites (exact): {site_line}{dist_note}"
+                f"\nNearest site (exact): {nearest}{dist_note}"
             )
+            if others:
+                header += f"\nOther sites (distance not calculated): {others}"
         context_parts.append(f"{header}\n{r['text'][:1600]}")
 
     return "\n\n---\n\n".join(context_parts), sources, allowed_ids, alias_to_canonical
